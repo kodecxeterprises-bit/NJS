@@ -24,9 +24,8 @@ import { OnboardingFlow } from './pages/onboarding/OnboardingFlow';
 
 // Application Pages
 import { DashboardPage } from './pages/DashboardPage';
-import { AiMatchesPage } from './pages/AiMatchesPage';
+import { AiAssistantPage } from './pages/AiAssistantPage';
 import { DiscoverPage } from './pages/DiscoverPage';
-import { AiLeadGeneratorPage } from './pages/AiLeadGeneratorPage';
 import { WhatINeedPage } from './pages/WhatINeedPage';
 import { OpportunitiesPage } from './pages/OpportunitiesPage';
 import { ConnectionsPage } from './pages/ConnectionsPage';
@@ -39,6 +38,7 @@ import { SettingsPage } from './pages/SettingsPage';
 function normalizePath(pathname: string): string {
   const clean = pathname.replace(/^\//, '').split('?')[0].trim();
   if (!clean) return 'landing';
+  if (['ai-matches', 'ai-lead-generator', 'ai-outreach'].includes(clean)) return 'ai-assistant';
   return clean;
 }
 
@@ -108,7 +108,7 @@ useEffect(() => {
   }, []);
 
   const navigate = (path: string, state?: any) => {
-    const formatted = path.replace(/^\//, '');
+    const formatted = normalizePath(path);
     setCurrentPath(formatted);
     setNavigationState(state || null);
     window.history.pushState({}, '', `/${formatted === 'landing' ? '' : formatted}`);
@@ -241,14 +241,12 @@ useEffect(() => {
  const isAuthRoute = [
   'dashboard',
   'discover',
-  'ai-matches',
+  'ai-assistant',
   'what-i-need',
   'opportunities',
   'connections',
   'messages',
   'saved-leads',
-  'ai-lead-generator',
-  'ai-outreach',
   'notifications',
   'profile',
   'settings',
@@ -273,11 +271,8 @@ useEffect(() => {
       unreadNotificationsCount={unreadNotifications}
     >
       {currentPath === 'dashboard' && <DashboardPage onNavigate={navigate} />}
-      {currentPath === 'ai-matches' && (
-        <AiMatchesPage
-          onNavigate={navigate}
-          initialBrief={navigationState?.initialBrief}
-        />
+      {currentPath === 'ai-assistant' && (
+        <AiAssistantPage onNavigate={navigate} initialBrief={navigationState?.initialBrief} />
       )}
       {currentPath === 'discover' && <DiscoverPage onNavigate={navigate} />}
       {currentPath === 'what-i-need' && <WhatINeedPage onNavigate={navigate} />}
@@ -290,8 +285,6 @@ useEffect(() => {
       {currentPath === 'connections' && <ConnectionsPage onNavigate={navigate} />}
       {currentPath === 'messages' && <MessagesPage onNavigate={navigate} />}
       {currentPath === 'saved-leads' && <SavedLeadsPage onNavigate={navigate} />}
-      {currentPath === 'ai-lead-generator' && <AiLeadGeneratorPage onNavigate={navigate} />}
-      {currentPath === 'ai-outreach' && <AiLeadGeneratorPage onNavigate={navigate} />}
       {currentPath === 'notifications' && <NotificationsPage onNavigate={navigate} />}
 {currentPath === 'contact' && <ContactPage onNavigate={navigate} />}
       {currentPath === 'profile' && <ProfilePage onNavigate={navigate} />}

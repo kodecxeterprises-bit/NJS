@@ -7,7 +7,7 @@ interface WhatINeedPageProps {
 }
 
 export const WhatINeedPage: React.FC<WhatINeedPageProps> = ({ onNavigate }) => {
-  const { businessProfile, updateBusinessProfile, apiFetch } = useAuth();
+  const { businessProfile, updateBusinessProfile } = useAuth();
 
   const [needs, setNeeds] = useState<BusinessNeed[]>(businessProfile?.needs || []);
   const [showAddModal, setShowAddModal] = useState(false);
@@ -16,28 +16,8 @@ export const WhatINeedPage: React.FC<WhatINeedPageProps> = ({ onNavigate }) => {
   const [details, setDetails] = useState('');
   const [budget, setBudget] = useState('');
   const [urgency, setUrgency] = useState<'immediate' | 'medium' | 'flexible'>('medium');
-  const [isEnhancing, setIsEnhancing] = useState(false);
 
-  const handleEnhanceWithAi = async () => {
-    if (!title && !details) return;
-    setIsEnhancing(true);
-    try {
-      const res = await apiFetch('/api/ai/parse-brief', {
-        method: 'POST',
-        body: JSON.stringify({ prompt: `${title} - ${details}` }),
-      });
-      if (res.parsed) {
-        setTitle(res.parsed.intentSummary || title);
-        setCategory(res.parsed.category || category);
-        setDetails(`Requirements: ${res.parsed.requirements || 'Standard enterprise quality'}. Location: ${res.parsed.targetLocation || 'Global'}.`);
-        if (res.parsed.targetBudget) setBudget(res.parsed.targetBudget);
-      }
-    } catch (e) {
-      console.error(e);
-    } finally {
-      setIsEnhancing(false);
-    }
-  };
+
 
   const handleSaveNeed = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -76,17 +56,17 @@ export const WhatINeedPage: React.FC<WhatINeedPageProps> = ({ onNavigate }) => {
           </span>
           <h1 className="text-3xl font-bold text-on-surface">What I Need</h1>
           <p className="text-sm sm:text-base text-on-surface-variant mt-1">
-            Specify live sourcing requirements. The NJS AI Matching Engine uses this data to connect you with verified suppliers.
+            Record your sourcing requirements here. Open the NJS AI Assistant to structure a brief and rank relevant businesses from the NJS directory.
           </p>
         </div>
 
         <div className="flex items-center gap-3">
           <button
-            onClick={() => onNavigate('ai-matches')}
+            onClick={() => onNavigate('ai-assistant')}
             className="px-4 py-2.5 rounded-xl bg-surface-container-high text-on-surface text-sm font-medium hover:bg-surface-dim transition-colors flex items-center gap-2 cursor-pointer"
           >
             <span className="material-symbols-outlined text-[18px]">auto_awesome</span>
-            AI Request Builder
+            NJS AI Assistant
           </button>
           <button
             onClick={() => setShowAddModal(true)}
@@ -105,7 +85,7 @@ export const WhatINeedPage: React.FC<WhatINeedPageProps> = ({ onNavigate }) => {
           </div>
           <h3 className="text-xl font-bold text-on-surface mb-2">No active sourcing needs specified.</h3>
           <p className="text-sm text-on-surface-variant mb-6 leading-relaxed">
-            Tell NJS what your business currently requires to trigger autonomous supplier discovery across our global network.
+            Record the products, services, or partners your business needs. Use the NJS AI Assistant to structure a brief and search registered businesses.
           </p>
           <button
             onClick={() => setShowAddModal(true)}
@@ -146,7 +126,7 @@ export const WhatINeedPage: React.FC<WhatINeedPageProps> = ({ onNavigate }) => {
 
               <div className="flex items-center justify-between pt-4 border-t border-outline-variant/20">
                 <button
-                  onClick={() => onNavigate('ai-matches', { initialBrief: item.title })}
+                  onClick={() => onNavigate('ai-assistant', { initialBrief: item.title })}
                   className="text-xs font-semibold text-primary hover:underline flex items-center gap-1 cursor-pointer"
                 >
                   <span className="material-symbols-outlined text-[14px]">auto_awesome</span>
@@ -180,17 +160,8 @@ export const WhatINeedPage: React.FC<WhatINeedPageProps> = ({ onNavigate }) => {
 
             <form onSubmit={handleSaveNeed} className="p-6 space-y-4">
               <div>
-                <div className="flex justify-between items-center mb-1">
+                <div className="mb-1">
                   <label className="text-xs font-semibold text-on-surface">Requirement Title *</label>
-                  <button
-                    type="button"
-                    onClick={handleEnhanceWithAi}
-                    disabled={isEnhancing || !title}
-                    className="text-xs text-primary font-semibold hover:underline flex items-center gap-1 cursor-pointer disabled:opacity-50"
-                  >
-                    <span className="material-symbols-outlined text-[14px]">auto_awesome</span>
-                    {isEnhancing ? 'Enhancing...' : 'AI Enhance Spec'}
-                  </button>
                 </div>
                 <input
                   type="text"

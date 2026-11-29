@@ -27,7 +27,7 @@ export const QuickActionModal: React.FC<QuickActionModalProps> = ({ isOpen, onCl
 
         <div className="p-6 grid grid-cols-1 sm:grid-cols-2 gap-4">
           <button
-            onClick={() => { onNavigate('ai-matches'); onClose(); }}
+            onClick={() => { onNavigate('ai-assistant'); onClose(); }}
             className="flex flex-col items-start p-4 rounded-xl border border-outline-variant/30 hover:border-primary hover:bg-surface-container-low transition-all text-left group"
           >
             <div className="w-10 h-10 rounded-xl bg-primary-container text-on-primary-container flex items-center justify-center mb-3 group-hover:scale-105 transition-transform">
@@ -60,14 +60,14 @@ export const QuickActionModal: React.FC<QuickActionModalProps> = ({ isOpen, onCl
           </button>
 
           <button
-            onClick={() => { onNavigate('ai-lead-generator'); onClose(); }}
+            onClick={() => { onNavigate('saved-leads'); onClose(); }}
             className="flex flex-col items-start p-4 rounded-xl border border-outline-variant/30 hover:border-primary hover:bg-surface-container-low transition-all text-left group"
           >
             <div className="w-10 h-10 rounded-xl bg-primary text-on-primary flex items-center justify-center mb-3 group-hover:scale-105 transition-transform">
-              <span className="material-symbols-outlined text-[20px]">psychology</span>
+              <span className="material-symbols-outlined text-[20px]">bookmark</span>
             </div>
-            <span className="font-semibold text-on-surface text-sm mb-1">AI Lead Generator</span>
-            <span className="text-body-sm text-on-surface-variant">Automated prospect crawler and custom outreach sequencer.</span>
+            <span className="font-semibold text-on-surface text-sm mb-1">Saved Leads &amp; Drafts</span>
+            <span className="text-body-sm text-on-surface-variant">Review businesses and outreach drafts you have saved.</span>
           </button>
         </div>
 

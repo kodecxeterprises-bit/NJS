@@ -33,9 +33,9 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
   const handleAskNjs = (e: React.FormEvent) => {
     e.preventDefault();
     if (searchInput.trim()) {
-      onNavigate('ai-matches', { initialBrief: searchInput.trim() });
+      onNavigate('ai-assistant', { initialBrief: searchInput.trim() });
     } else {
-      onNavigate('ai-matches');
+      onNavigate('ai-assistant');
     }
   };
 
@@ -131,7 +131,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
           </div>
           <div>
             <button
-              onClick={() => onNavigate('ai-matches')}
+              onClick={() => onNavigate('ai-assistant')}
               className="bg-primary-container text-on-primary-container px-4 py-2.5 rounded-xl text-sm font-semibold flex items-center gap-2 hover:opacity-90 transition-opacity cursor-pointer shadow-xs"
             >
               <span className="material-symbols-outlined text-[18px]">add</span>

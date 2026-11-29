@@ -7,12 +7,11 @@ interface ProfilePageProps {
 }
 
 export const ProfilePage: React.FC<ProfilePageProps> = ({ onNavigate }) => {
-  const { businessProfile, updateBusinessProfile, apiFetch } = useAuth();
+  const { businessProfile, updateBusinessProfile } = useAuth();
 
   const [isEditing, setIsEditing] = useState(false);
   const [formData, setFormData] = useState<Partial<BusinessProfile>>(businessProfile || {});
   const [isSaving, setIsSaving] = useState(false);
-  const [isPolishing, setIsPolishing] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
 
   const handleSave = async (e: React.FormEvent) => {
@@ -27,23 +26,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ onNavigate }) => {
     }
   };
 
-  const handleAiPolish = async () => {
-    if (!formData.businessDescription) return;
-    setIsPolishing(true);
-    try {
-      const res = await apiFetch('/api/ai/improve-description', {
-        method: 'POST',
-        body: JSON.stringify({ description: formData.businessDescription }),
-      });
-      if (res.improved) {
-        setFormData(prev => ({ ...prev, businessDescription: res.improved }));
-      }
-    } catch (e) {
-      console.error(e);
-    } finally {
-      setIsPolishing(false);
-    }
-  };
+
 
   const b = businessProfile;
 
@@ -269,17 +252,9 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ onNavigate }) => {
           </div>
 
           <div>
-            <div className="flex justify-between items-center mb-1">
+            <div className="mb-1">
               <label className="text-xs font-semibold text-on-surface">Company Description</label>
-              <button
-                type="button"
-                onClick={handleAiPolish}
-                disabled={isPolishing}
-                className="text-xs text-primary font-semibold hover:underline flex items-center gap-1 cursor-pointer disabled:opacity-50"
-              >
-                <span className="material-symbols-outlined text-[14px]">auto_awesome</span>
-                {isPolishing ? 'Polishing...' : 'Polish with AI'}
-              </button>
+              <button type="button" onClick={() => onNavigate('ai-assistant')} className="mt-1 text-xs font-semibold text-primary hover:underline">Open NJS AI Assistant to polish or structure this description</button>
             </div>
             <textarea
               rows={5}

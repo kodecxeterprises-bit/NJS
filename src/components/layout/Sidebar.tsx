@@ -42,14 +42,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const navItems = [
     { id: 'dashboard', label: 'Overview', icon: 'dashboard' },
     { id: 'discover', label: 'Discover', icon: 'explore' },
-    { id: 'ai-matches', label: 'AI Matches', icon: 'auto_awesome' },
+    { id: 'ai-assistant', label: 'NJS AI Assistant', icon: 'auto_awesome' },
     { id: 'what-i-need', label: 'What I Need', icon: 'target' },
     { id: 'opportunities', label: 'Opportunities', icon: 'trending_up' },
     { id: 'connections', label: 'Connections', icon: 'handshake' },
     { id: 'messages', label: 'Messages', icon: 'chat' },
     { id: 'saved-leads', label: 'Saved Leads', icon: 'bookmark' },
-    { id: 'ai-lead-generator', label: 'AI Lead Generator', icon: 'psychology' },
-    { id: 'ai-outreach', label: 'AI Outreach', icon: 'bolt' },
   ];
 
   const bottomItems = [

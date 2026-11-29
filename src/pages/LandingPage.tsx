@@ -271,16 +271,16 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigate }) => {
                 <span className="material-symbols-outlined text-[24px]">trending_up</span>
               </div>
               <div className="space-y-2">
-                <h3 className="text-xl font-bold text-on-surface">Generate Leads</h3>
+                <h3 className="text-xl font-bold text-on-surface">Lead Discovery</h3>
                 <p className="text-sm text-on-surface-variant leading-relaxed">
-                  Deploy autonomous AI agents to build high-converting prospect lists tailored to your criteria.
+                  Search businesses with completed NJS profiles and shortlist relevant prospects for your next partnership.
                 </p>
               </div>
               <button
-                onClick={() => onNavigate('ai-lead-generator')}
+                onClick={() => onNavigate('ai-assistant')}
                 className="inline-flex items-center text-sm font-semibold text-primary hover:gap-2 transition-all cursor-pointer"
               >
-                Explore lead generation <span className="material-symbols-outlined text-[18px] ml-1">arrow_forward</span>
+                Explore lead discovery <span className="material-symbols-outlined text-[18px] ml-1">arrow_forward</span>
               </button>
             </div>
           </div>
@@ -331,7 +331,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigate }) => {
               <div className="text-xs text-primary font-bold">04</div>
               <h3 className="text-lg font-bold text-on-surface">AI Discovery</h3>
               <p className="text-xs text-on-surface-variant leading-relaxed">
-                Let our proprietary matching engine scan and filter global commercial networks.
+                Use AI-assisted search to compare your requirement with business profiles registered on NJS.
               </p>
             </div>
 
@@ -357,7 +357,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigate }) => {
               Search less. Match smarter.
             </h2>
             <p className="text-sm sm:text-base text-on-surface-variant leading-relaxed">
-              Traditional directories and search engines waste hundreds of hours filtering outdated data. NJS uses deep contextual AI understanding to map intent, operational scale, and fulfillment capabilities in real-time.
+              NJS combines AI-assisted sourcing briefs and business-fit ranking with its own directory of registered businesses. Results are based on the profile information available on the platform.
             </p>
 
             <div className="space-y-4 pt-2">
@@ -366,9 +366,9 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigate }) => {
                   <span className="material-symbols-outlined text-[18px]">bolt</span>
                 </div>
                 <div>
-                  <h4 className="text-sm font-bold text-on-surface">Real-Time Intent Analysis</h4>
+                  <h4 className="text-sm font-bold text-on-surface">Natural-Language Brief Analysis</h4>
                   <p className="text-xs sm:text-sm text-on-surface-variant">
-                    Detects active procurement cycles and partnership readiness instantly.
+                    Turns sourcing requirements into structured details for more focused business searches.
                   </p>
                 </div>
               </div>
@@ -380,7 +380,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigate }) => {
                 <div>
                   <h4 className="text-sm font-bold text-on-surface">Verified Enterprise Data</h4>
                   <p className="text-xs sm:text-sm text-on-surface-variant">
-                    Every company entity is cross-referenced against global registries.
+                    Explore business information submitted through completed NJS profiles, including verification status where available.
                   </p>
                 </div>
               </div>
@@ -389,9 +389,9 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigate }) => {
 
           <div className="lg:col-span-6 bg-surface-container-lowest p-8 rounded-3xl shadow-sm space-y-6 border border-outline-variant/30">
             <div className="flex items-center justify-between pb-4 border-b border-outline-variant/30">
-              <span className="text-sm font-bold text-on-surface">AI Match Confidence Score</span>
+              <span className="text-sm font-bold text-on-surface">Illustrative AI Match Ranking</span>
               <span className="px-3 py-1 rounded-full bg-primary-container text-on-primary-container text-xs font-bold">
-                98.4% Match
+                Sample preview
               </span>
             </div>
 
@@ -503,7 +503,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigate }) => {
             <ul className="space-y-2 text-xs sm:text-sm text-on-surface-variant">
               <li><button onClick={() => onNavigate('dashboard')} className="hover:text-primary">Overview</button></li>
               <li><button onClick={() => onNavigate('discover')} className="hover:text-primary">Discover</button></li>
-              <li><button onClick={() => onNavigate('ai-matches')} className="hover:text-primary">AI Matches</button></li>
+              <li><button onClick={() => onNavigate('ai-assistant')} className="hover:text-primary">NJS AI Assistant</button></li>
               <li><button onClick={() => onNavigate('opportunities')} className="hover:text-primary">Opportunities</button></li>
             </ul>
           </div>

@@ -15,11 +15,10 @@ type OnboardingStep =
   | 'targets'
   | 'goals'
   | 'checklist'
-  | 'ai-profile'
   | 'review';
 
 export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({ onComplete, onNavigate }) => {
-  const { businessProfile, updateBusinessProfile, apiFetch } = useAuth();
+  const { businessProfile, updateBusinessProfile } = useAuth();
 
   const [currentStep, setCurrentStep] = useState<OnboardingStep>('business');
   const [formData, setFormData] = useState<Partial<BusinessProfile>>({
@@ -45,9 +44,6 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({ onComplete, onNa
     businessKeywords: [],
   });
 
-  const [naturalLanguageDescription, setNaturalLanguageDescription] = useState('');
-  const [isAiLoading, setIsAiLoading] = useState(false);
-  const [aiError, setAiError] = useState<string | null>(null);
 
   // Sync existing profile if user resumes
   useEffect(() => {
@@ -100,48 +96,6 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({ onComplete, onNa
     setCurrentStep(nextStep);
   };
 
-  // AI Profile generation using Gemini
-  const handleGenerateAiProfile = async () => {
-    const textToAnalyze = naturalLanguageDescription.trim() || formData.businessDescription || '';
-    if (!textToAnalyze) {
-      setAiError('Please provide a description of your business in your own words.');
-      return;
-    }
-
-    setIsAiLoading(true);
-    setAiError(null);
-
-    try {
-      const res = await apiFetch('/api/ai/build-profile', {
-        method: 'POST',
-        body: JSON.stringify({ description: textToAnalyze }),
-      });
-
-      const gen = res.generated;
-      if (gen) {
-        setFormData(prev => ({
-          ...prev,
-          businessDescription: gen.businessSummary || prev.businessDescription,
-          industry: gen.industry || prev.industry,
-          businessType: gen.businessType || prev.businessType,
-          products: gen.products ? gen.products.map((p: string, i: number) => ({ id: 'p_' + i, name: p })) : prev.products,
-          services: gen.services ? gen.services.map((s: string, i: number) => ({ id: 's_' + i, name: s })) : prev.services,
-          capabilities: gen.capabilities || prev.capabilities,
-          offers: gen.offers ? gen.offers.map((o: string, i: number) => ({ id: 'o_' + i, title: o, category: gen.industry || 'B2B' })) : prev.offers,
-          needs: gen.needs ? gen.needs.map((n: string, i: number) => ({ id: 'n_' + i, title: n, category: 'Procurement' })) : prev.needs,
-          targetCustomers: gen.targetCustomers || prev.targetCustomers,
-          targetMarkets: gen.markets || prev.targetMarkets,
-          businessKeywords: gen.keywords || prev.businessKeywords,
-        }));
-        // Move to review
-        handleNextStep('review');
-      }
-    } catch (err: any) {
-      setAiError(err.message || 'Failed to generate AI profile.');
-    } finally {
-      setIsAiLoading(false);
-    }
-  };
 
   const handleFinishOnboarding = async () => {
     await updateBusinessProfile({
@@ -312,27 +266,9 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({ onComplete, onNa
               </div>
 
               <div>
-                <div className="flex justify-between items-center mb-1">
+                <div className="mb-1">
                   <label className="text-xs font-semibold text-on-surface">Company Overview *</label>
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      if (!formData.businessDescription) return;
-                      setIsAiLoading(true);
-                      try {
-                        const res = await apiFetch('/api/ai/improve-description', {
-                          method: 'POST',
-                          body: JSON.stringify({ description: formData.businessDescription }),
-                        });
-                        setFormData({ ...formData, businessDescription: res.improved });
-                      } catch {}
-                      setIsAiLoading(false);
-                    }}
-                    className="text-xs text-primary font-semibold hover:underline flex items-center gap-1 cursor-pointer"
-                  >
-                    <span className="material-symbols-outlined text-[14px]">auto_awesome</span>
-                    {isAiLoading ? 'Enhancing...' : 'AI Enhance'}
-                  </button>
+                  <p className="mt-1 text-xs text-on-surface-variant">You can use the NJS AI Assistant after onboarding to improve or structure this description.</p>
                 </div>
                 <textarea
                   rows={5}
@@ -758,7 +694,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({ onComplete, onNa
                   onClick={() => handleNextStep('checklist')}
                   className="px-6 py-3 rounded-xl bg-primary-container text-on-primary-container font-semibold text-sm hover:opacity-95 transition-all shadow-xs flex items-center gap-2 cursor-pointer"
                 >
-                  <span>View AI Checklist</span>
+                  <span>View Profile Readiness</span>
                   <span className="material-symbols-outlined text-[18px]">arrow_forward</span>
                 </button>
               </div>
@@ -772,7 +708,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({ onComplete, onNa
                 <span className="px-3 py-1 rounded-full bg-primary-fixed text-on-primary-fixed text-xs font-semibold uppercase tracking-wider">
                   Step 7 of 8
                 </span>
-                <h2 className="text-2xl font-bold text-on-surface mt-2">AI Readiness Checklist</h2>
+                <h2 className="text-2xl font-bold text-on-surface mt-2">Profile Readiness Checklist</h2>
                 <p className="text-sm text-on-surface-variant">
                   We calculate readiness based strictly on actual completed operational fields.
                 </p>
@@ -900,14 +836,6 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({ onComplete, onNa
                 <div className="flex gap-3">
                   <button
                     type="button"
-                    onClick={() => setCurrentStep('ai-profile')}
-                    className="px-5 py-3 rounded-xl bg-surface-container-high text-on-surface text-sm font-semibold hover:bg-surface-container-highest transition-colors flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <span className="material-symbols-outlined text-[18px]">psychology</span>
-                    Use AI Natural Language Builder
-                  </button>
-                  <button
-                    type="button"
                     onClick={() => handleNextStep('review')}
                     className="px-6 py-3 rounded-xl bg-primary-container text-on-primary-container font-semibold text-sm hover:opacity-95 transition-all shadow-xs flex items-center gap-2 cursor-pointer"
                   >
@@ -915,73 +843,6 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({ onComplete, onNa
                     <span className="material-symbols-outlined text-[18px]">arrow_forward</span>
                   </button>
                 </div>
-              </div>
-            </div>
-          )}
-
-          {/* STEP: AI PROFILE GENERATOR (Natural Language) */}
-          {currentStep === 'ai-profile' && (
-            <div className="space-y-6 animate-in fade-in duration-200">
-              <div>
-                <span className="px-3 py-1 rounded-full bg-primary-fixed text-on-primary-fixed text-xs font-semibold uppercase tracking-wider">
-                  AI Profile Builder
-                </span>
-                <h2 className="text-2xl font-bold text-on-surface mt-2">Describe Your Business in Your Own Words</h2>
-                <p className="text-sm text-on-surface-variant">
-                  Gemini will analyze your exact words to extract verified offerings, needs, keywords, and market fit.
-                </p>
-              </div>
-
-              {aiError && (
-                <div className="p-3 rounded-xl bg-error-container/40 border border-error/30 text-error text-xs flex items-center gap-2">
-                  <span className="material-symbols-outlined text-[18px]">error</span>
-                  <span>{aiError}</span>
-                </div>
-              )}
-
-              <div>
-                <textarea
-                  rows={6}
-                  value={naturalLanguageDescription}
-                  onChange={(e) => setNaturalLanguageDescription(e.target.value)}
-                  placeholder="e.g., We are a boutique precision machining factory in Stuttgart. We produce high-tolerance titanium components for medical robotics and industrial aerospace. Currently we are seeking suppliers of certified medical-grade titanium rods and looking for European medical device manufacturers who need batch prototype runs..."
-                  className="w-full p-4 rounded-xl bg-surface border border-outline-variant focus:border-primary outline-none text-sm text-on-surface leading-relaxed"
-                />
-              </div>
-
-              <div className="p-4 rounded-xl bg-surface-container-low text-xs text-on-surface-variant flex items-start gap-2.5">
-                <span className="material-symbols-outlined text-primary text-[18px] shrink-0 mt-0.5">verified_user</span>
-                <span>
-                  <strong>Strict AI Rule:</strong> The AI extracts only what you state and does not hallucinate fictional revenue, clients, or awards. You will review everything before saving.
-                </span>
-              </div>
-
-              <div className="flex justify-between pt-4 border-t border-outline-variant/30">
-                <button
-                  type="button"
-                  onClick={() => setCurrentStep('checklist')}
-                  className="px-5 py-2.5 rounded-xl border border-outline-variant text-sm font-medium hover:bg-surface-container-low cursor-pointer"
-                >
-                  Back to Checklist
-                </button>
-                <button
-                  type="button"
-                  onClick={handleGenerateAiProfile}
-                  disabled={isAiLoading || !naturalLanguageDescription.trim()}
-                  className="px-6 py-3 rounded-xl bg-primary text-on-primary font-semibold text-sm hover:opacity-95 transition-all shadow-xs flex items-center gap-2 cursor-pointer disabled:opacity-50"
-                >
-                  {isAiLoading ? (
-                    <>
-                      <span className="material-symbols-outlined text-[18px] animate-spin">progress_activity</span>
-                      <span>Analyzing with Gemini...</span>
-                    </>
-                  ) : (
-                    <>
-                      <span className="material-symbols-outlined text-[18px]">auto_awesome</span>
-                      <span>Build My AI Profile</span>
-                    </>
-                  )}
-                </button>
               </div>
             </div>
           )}

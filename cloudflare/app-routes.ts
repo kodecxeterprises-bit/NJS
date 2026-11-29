@@ -685,7 +685,6 @@ export async function handleAppApi(
         industry: item.business.industry,
         city: item.business.city,
         country: item.business.country,
-        score: `${Math.min(99, 65 + item.score * 8)}%`,
         businessProfile: mapPublicBusiness(item.business),
       })),
       total: matches.length,
@@ -822,63 +821,101 @@ export async function handleAppApi(
   }
 
   if (path === '/api/ai/match' && method === 'POST') {
-    const brief = String(body!.brief ?? body!.prompt ?? '').toLowerCase();
+    const brief = String(body!.brief ?? body!.prompt ?? '').trim();
+
+    if (!brief) {
+      return reply({ error: 'Describe what you want to match before searching.' }, 400);
+    }
 
     const { data: own } = await businessFor(db, user.id);
-
     const { data, error } = await db
       .from('business_profiles')
-      .select('*')
+      .select('id, business_name, business_type, industry, country, city, website, business_description, products, services, capabilities, offers, needs, target_markets, is_verified')
       .eq('onboarding_completed', true)
       .neq('owner_id', user.id)
-      .limit(100);
+      .limit(60);
 
     if (error) {
       return reply({ error: 'Could not find matching businesses' }, 500);
     }
 
-    const terms = [
-      ...brief.split(/\W+/),
-      ...(own?.business_keywords ?? []).map((item: string) =>
-        item.toLowerCase(),
-      ),
-      ...(own?.needs ?? []).map((item: any) =>
-        String(item.title ?? item).toLowerCase(),
-      ),
-    ].filter((term: string) => term.length > 2);
+    const candidates = (data ?? []).map((business: any) => ({
+      id: business.id,
+      businessName: business.business_name,
+      businessType: business.business_type,
+      industry: business.industry,
+      city: business.city,
+      country: business.country,
+      description: business.business_description,
+      products: business.products ?? [],
+      services: business.services ?? [],
+      capabilities: business.capabilities ?? [],
+      offers: business.offers ?? [],
+      needs: business.needs ?? [],
+      targetMarkets: business.target_markets ?? [],
+      isVerified: business.is_verified === true,
+    }));
 
-    const matches = (data ?? [])
-      .map((business: any) => {
-        const text = [
-          business.business_name,
-          business.industry,
-          business.business_description,
-          business.business_type,
-          ...(business.products ?? []),
-          ...(business.services ?? []),
-          ...(business.offers ?? []),
-          ...(business.capabilities ?? []),
-        ]
-          .join(' ')
-          .toLowerCase();
+    if (!candidates.length) {
+      return reply({ matches: [], total: 0, ranking: 'openai' });
+    }
 
-        const matched = [
-          ...new Set(terms.filter((term: string) => text.includes(term))),
-        ];
+    const requesterContext = own ? {
+      businessName: own.business_name,
+      industry: own.industry,
+      businessType: own.business_type,
+      offers: own.offers ?? [],
+      needs: own.needs ?? [],
+      targetMarkets: own.target_markets ?? [],
+    } : null;
 
-        return {
-          candidateBusiness: mapPublicBusiness(business),
-          score: Math.min(98, Math.round(50 + matched.length * 8)),
-          whyThisMatch: matched.length
-            ? `Relevant overlap: ${matched.slice(0, 4).join(', ')}.`
-            : 'Potential industry and capability fit; review the profile for details.',
-          criteriaMatched: matched.slice(0, 5),
-        };
-      })
-      .sort((a: any, b: any) => b.score - a.score)
-      .slice(0, 20);
+    try {
+      const text = await ai(
+        env,
+        `You are the NJS B2B business matching analyst. Rank only the supplied registered businesses against the user's requirement. Consider product/service fit, capabilities, industry, geography, target markets, and buyer/supplier intent. Use conservative relevance scores from 0 to 100; do not reward missing information. Never invent facts, contact details, certifications, or verification. Return ONLY valid JSON in this exact shape: {"matches":[{"id":"candidate id","score":0,"whyThisMatch":"brief evidence-based explanation","criteriaMatched":["evidence term"]}]}. Include only plausible matches with score >= 35, sort highest first, and return at most 20. Every id must exactly match a supplied candidate id.
 
-    return reply({ matches, total: matches.length });
+USER REQUIREMENT:
+${brief}
+
+REQUESTER BUSINESS CONTEXT (may be null):
+${JSON.stringify(requesterContext)}
+
+REGISTERED NJS CANDIDATES:
+${JSON.stringify(candidates)}`
+      );
+
+      if (!text) {
+        return reply({ error: 'AI matching is not configured. Add OPENAI_API_KEY to the Cloudflare Worker.' }, 503);
+      }
+
+      const parsed = safeJson(text, null);
+      if (!parsed || !Array.isArray(parsed.matches)) {
+        return reply({ error: 'The AI matching service returned an unreadable result. Please try again.' }, 502);
+      }
+
+      const byId = new Map((data ?? []).map((business: any) => [business.id, business]));
+      const matches = parsed.matches
+        .filter((item: any) => typeof item?.id === 'string' && byId.has(item.id))
+        .map((item: any) => {
+          const business = byId.get(item.id);
+          return {
+            candidateBusiness: mapPublicBusiness(business),
+            score: Math.max(0, Math.min(100, Math.round(Number(item.score) || 0))),
+            whyThisMatch: String(item.whyThisMatch ?? 'Review the business profile to assess fit.').slice(0, 500),
+            criteriaMatched: Array.isArray(item.criteriaMatched)
+              ? item.criteriaMatched.filter((value: any) => typeof value === 'string').slice(0, 6)
+              : [],
+          };
+        })
+        .filter((item: any) => item.score >= 35)
+        .sort((a: any, b: any) => b.score - a.score)
+        .slice(0, 20);
+
+      return reply({ matches, total: matches.length, ranking: 'ai' });
+    } catch (matchError) {
+      console.error('AI business matching failed:', matchError);
+      return reply({ error: 'AI matching is temporarily unavailable. Check your OpenAI configuration and try again.' }, 502);
+    }
   }
 
   if (path === '/api/ai/draft-outreach' && method === 'POST') {

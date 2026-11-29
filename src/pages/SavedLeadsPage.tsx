@@ -112,7 +112,7 @@ export const SavedLeadsPage: React.FC<SavedLeadsPageProps> = ({ onNavigate }) =>
 
               <div className="flex items-center gap-2 pt-4 border-t border-outline-variant/20">
                 <button
-                  onClick={() => onNavigate('ai-outreach')}
+                  onClick={() => onNavigate('ai-assistant')}
                   className="flex-1 py-2 rounded-xl bg-primary text-on-primary text-xs font-semibold hover:opacity-90 flex items-center justify-center gap-1 shadow-xs"
                 >
                   <span className="material-symbols-outlined text-[14px]">bolt</span>
