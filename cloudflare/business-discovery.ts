@@ -42,7 +42,7 @@ function safeHttpUrl(value: unknown): string | undefined {
 }
 
 function cleanLocation(location: string): string {
-  return location.split(',')[0]?.trim().replace(/[.*+?^${}()|[\\]\\\\]/g, '').slice(0, 80) ?? '';
+  return location.split(',')[0]?.trim().replace(/[.*+?^$(){}|[\\]\\]/g, (character) => String.fromCharCode(92) + character).slice(0, 80) ?? '';
 }
 
 function displayAddress(tags: Record<string, string>, center?: { lat?: number; lon?: number }): string | undefined {
