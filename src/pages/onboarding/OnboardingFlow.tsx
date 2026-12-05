@@ -21,6 +21,9 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({ onComplete, onNa
   const { businessProfile, updateBusinessProfile } = useAuth();
 
   const [currentStep, setCurrentStep] = useState<OnboardingStep>('business');
+  const [showWelcome, setShowWelcome] = useState(true);
+  const [isSaving, setIsSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [formData, setFormData] = useState<Partial<BusinessProfile>>({
     businessName: '',
     businessType: 'Supplier',
@@ -54,6 +57,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({ onComplete, onNa
       }));
       if (businessProfile.onboardingStep) {
         setCurrentStep(businessProfile.onboardingStep as OnboardingStep);
+        setShowWelcome(false);
       }
     }
   }, [businessProfile]);
@@ -88,23 +92,85 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({ onComplete, onNa
   const checklistData = calculateChecklist();
 
   const handleNextStep = async (nextStep: OnboardingStep) => {
-    // Save progress to database
-    await updateBusinessProfile({
+    setIsSaving(true);
+    setSaveError(null);
+    const result = await updateBusinessProfile({
       ...formData,
       onboardingStep: nextStep,
     });
+    setIsSaving(false);
+    if (!result.success) {
+      setSaveError(result.error || 'Your progress could not be saved. Please try again.');
+      return;
+    }
     setCurrentStep(nextStep);
   };
 
-
   const handleFinishOnboarding = async () => {
-    await updateBusinessProfile({
+    setIsSaving(true);
+    setSaveError(null);
+    const result = await updateBusinessProfile({
       ...formData,
       onboardingCompleted: true,
       onboardingStep: 'completed',
     });
+    setIsSaving(false);
+    if (!result.success) {
+      setSaveError(result.error || 'We could not finish setting up your profile. Please try again.');
+      return;
+    }
     onComplete();
   };
+
+  if (showWelcome) {
+    return (
+      <div className="min-h-screen bg-surface text-on-surface flex flex-col px-4 py-8 sm:px-8">
+        <header className="mx-auto flex w-full max-w-4xl items-center gap-3">
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary text-lg font-bold text-on-primary">NJS</div>
+          <div>
+            <p className="font-bold tracking-tight">NJS Business Setup</p>
+            <p className="text-xs text-on-surface-variant">A guided introduction to your workspace</p>
+          </div>
+        </header>
+        <main className="mx-auto my-auto w-full max-w-3xl py-10">
+          <div className="rounded-3xl border border-outline-variant/30 bg-surface-container-lowest p-6 shadow-xl sm:p-10">
+            <span className="inline-flex rounded-full bg-primary/10 px-3 py-1.5 text-xs font-bold uppercase tracking-wider text-primary">Welcome to NJS</span>
+            <h1 className="mt-5 text-3xl font-extrabold tracking-tight sm:text-4xl">Let's get your business ready to connect.</h1>
+            <p className="mt-4 max-w-2xl text-sm leading-7 text-on-surface-variant sm:text-base">We'll build a useful business profile so NJS can help you discover suppliers, find opportunities, and make better business connections. You can update these details later.</p>
+            <div className="mt-8 grid gap-4 sm:grid-cols-2">
+              <div className="rounded-2xl bg-surface-container-low p-5">
+                <span className="material-symbols-outlined text-2xl text-primary">storefront</span>
+                <h2 className="mt-3 font-bold">1. Tell us about your business</h2>
+                <p className="mt-1 text-sm leading-6 text-on-surface-variant">Add your business details, what you offer, and what you need.</p>
+              </div>
+              <div className="rounded-2xl bg-surface-container-low p-5">
+                <span className="material-symbols-outlined text-2xl text-primary">travel_explore</span>
+                <h2 className="mt-3 font-bold">2. Find the right businesses</h2>
+                <p className="mt-1 text-sm leading-6 text-on-surface-variant">Use Discover and your profile to find relevant suppliers, customers, and partners.</p>
+              </div>
+              <div className="rounded-2xl bg-surface-container-low p-5">
+                <span className="material-symbols-outlined text-2xl text-primary">auto_awesome</span>
+                <h2 className="mt-3 font-bold">3. Put NJS AI to work</h2>
+                <p className="mt-1 text-sm leading-6 text-on-surface-variant">Turn sourcing requirements into structured briefs and get help navigating NJS.</p>
+              </div>
+              <div className="rounded-2xl bg-surface-container-low p-5">
+                <span className="material-symbols-outlined text-2xl text-primary">forum</span>
+                <h2 className="mt-3 font-bold">4. Build business relationships</h2>
+                <p className="mt-1 text-sm leading-6 text-on-surface-variant">Connect, message businesses, save leads, and explore opportunities.</p>
+              </div>
+            </div>
+            <div className="mt-8 flex flex-col gap-3 border-t border-outline-variant/30 pt-6 sm:flex-row sm:items-center sm:justify-between">
+              <p className="text-xs text-on-surface-variant">About 5 minutes · Your progress is saved as you go.</p>
+              <button type="button" onClick={() => setShowWelcome(false)} className="inline-flex items-center justify-center gap-2 rounded-xl bg-primary px-6 py-3.5 text-sm font-bold text-on-primary shadow-sm transition hover:opacity-90">
+                Start business setup <span className="material-symbols-outlined text-[18px]">arrow_forward</span>
+              </button>
+            </div>
+          </div>
+        </main>
+        <footer className="mx-auto w-full max-w-4xl border-t border-outline-variant/20 pt-5 text-center text-xs text-on-surface-variant">NJS · Your business network starts here.</footer>
+      </div>
+    );
+  }
 
   return (
     <div className="bg-surface min-h-screen text-on-surface flex flex-col justify-between py-8 px-4 sm:px-8">
@@ -134,6 +200,8 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({ onComplete, onNa
 
       {/* Main Container */}
       <main className="max-w-3xl mx-auto w-full my-auto py-8">
+        {saveError && <div role="alert" className="mb-4 rounded-xl border border-error/30 bg-error-container/40 px-4 py-3 text-sm text-error">{saveError}</div>}
+        {isSaving && <p className="mb-3 text-center text-xs font-semibold text-primary" role="status">Saving your progress…</p>}
         <div className="bg-surface-container-lowest rounded-2xl shadow-xl p-6 sm:p-10 border border-outline-variant/30">
           {/* STEP 1: BUSINESS BASICS */}
           {currentStep === 'business' && (
@@ -934,6 +1002,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({ onComplete, onNa
                 <button
                   type="button"
                   onClick={handleFinishOnboarding}
+                  disabled={isSaving}
                   className="px-8 py-3.5 rounded-xl bg-primary-container text-on-primary-container font-semibold text-sm hover:opacity-95 transition-all shadow-md flex items-center gap-2 cursor-pointer"
                 >
                   <span>Complete Setup &amp; Launch Dashboard</span>
