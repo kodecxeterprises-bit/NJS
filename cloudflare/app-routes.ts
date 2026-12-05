@@ -199,7 +199,7 @@ export async function handleAppApi(
   // Only sourcing brief parsing and the general NJS help assistant are free AI endpoints.
   // Every other /api/ai route is protected by a server-side paid-plan entitlement check.
   const isFreeAiRoute = path === '/api/ai/parse-brief' || path === '/api/ai/site-assistant';
-  if (path.startsWith('/api/ai/') && !isFreeAiRoute) {
+  if ((path.startsWith('/api/ai/') && !isFreeAiRoute) || path === '/api/leads/generate') {
     const { data: subscriptions, error: subscriptionError } = await db
       .from('subscriptions')
       .select('plan_code, status, current_period_end')
