@@ -1,4 +1,3 @@
-
 export interface OpenAIEnv {
   OPENAI_API_KEY?: string;
   OPENAI_MODEL?: string;
@@ -19,12 +18,33 @@ interface OpenAIResponse {
   output?: OpenAIResponseOutput[];
 }
 
+async function providerError(response: Response): Promise<string> {
+  const body = await response.text().catch(() => "");
+  let detail = "";
+
+  try {
+    const parsed = JSON.parse(body) as {
+      error?: { message?: string; code?: string; type?: string };
+    };
+    detail = [
+      parsed.error?.message,
+      parsed.error?.code,
+      parsed.error?.type,
+    ].filter(Boolean).join(" / ");
+  } catch {
+    detail = body.replace(/\s+/g, " ").trim();
+  }
+
+  return `OpenAI API request failed with status ${response.status}${detail ? `: ${detail.slice(0, 400)}` : "."}`;
+}
+
 export async function generateOpenAIText(
   env: OpenAIEnv,
   input: string,
   fetcher: typeof fetch = fetch,
 ): Promise<string> {
-  if (!env.OPENAI_API_KEY?.trim()) {
+  const apiKey = env.OPENAI_API_KEY?.trim();
+  if (!apiKey) {
     throw new Error("OpenAI is not configured.");
   }
 
@@ -35,7 +55,7 @@ export async function generateOpenAIText(
     {
       method: "POST",
       headers: {
-        Authorization: `Bearer ${env.OPENAI_API_KEY}`,
+        Authorization: `Bearer ${apiKey}`,
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
@@ -48,13 +68,10 @@ export async function generateOpenAIText(
   );
 
   if (!response.ok) {
-    throw new Error(
-      `OpenAI API request failed with status ${response.status}.`,
-    );
+    throw new Error(await providerError(response));
   }
 
   const data = (await response.json()) as OpenAIResponse;
-
   const outputText = data.output_text?.trim();
 
   const extractedText =
