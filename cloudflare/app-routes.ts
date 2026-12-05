@@ -669,7 +669,7 @@ export async function handleAppApi(
     const requestedScope = String(body!.source ?? 'all');
     // Keep older clients working: the previous "web" source selector now uses OpenStreetMap.
     const scope = requestedScope === 'web' || requestedScope === 'google_maps' ? 'openstreetmap' : requestedScope;
-    const allowedScopes = ['all', 'njs', 'openstreetmap', 'wikidata'];
+    const allowedScopes = ['all', 'njs', 'openstreetmap', 'wikidata', 'overture'];
 
     if (!query) return reply({ error: 'Describe the leads you need' }, 400);
     if (!allowedScopes.includes(scope)) return reply({ error: 'Choose a supported discovery source' }, 400);
@@ -681,6 +681,7 @@ export async function handleAppApi(
       njs: { configured: true, searched: false, count: 0 },
       openstreetmap: { configured: true, searched: false, count: 0 },
       wikidata: { configured: true, searched: false, count: 0 },
+      overture: { configured: true, searched: false, count: 0 },
     };
     const warnings: string[] = [];
     const searches: Promise<any[]>[] = [];
