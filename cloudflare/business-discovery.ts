@@ -71,19 +71,55 @@ area["name"~"^${escapedArea}$",i]["boundary"="administrative"]->.searchArea;
 );
 out center tags 40;`;
 
-  const response = await fetcher('https://overpass-api.de/api/interpreter', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
-      'User-Agent': 'NJS-Global-Discovery/1.0 (business discovery)',
-    },
-    body: new URLSearchParams({ data: overpassQuery }).toString(),
-    signal: AbortSignal.timeout(22_000),
-  });
+  const endpoints = [
+    'https://overpass-api.de/api/interpreter',
+    'https://overpass.kumi.systems/api/interpreter',
+    'https://overpass.private.coffee/api/interpreter',
+  ];
+  const requestBody = new URLSearchParams({ data: overpassQuery }).toString();
+  const failures: string[] = [];
+  let payload: { elements?: Array<{
+    type?: string;
+    id?: number;
+    lat?: number;
+    lon?: number;
+    center?: { lat?: number; lon?: number };
+    tags?: Record<string, string>;
+  }> } | undefined;
 
-  if (!response.ok) {
-    const detail = await response.text().catch(() => '');
-    throw new Error(`OpenStreetMap search failed (${response.status})${detail ? `: ${detail.slice(0, 160)}` : ''}`);
+  for (const endpoint of endpoints) {
+    try {
+      const response = await fetcher(endpoint, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
+          'User-Agent': 'NJS-Global-Discovery/1.0 (business discovery)',
+        },
+        body: requestBody,
+        signal: AbortSignal.timeout(9_000),
+      });
+
+      if (!response.ok) {
+        const detail = await response.text().catch(() => '');
+        const message = `HTTP ${response.status}${detail ? `: ${detail.slice(0, 120)}` : ''}`;
+        failures.push(`${new URL(endpoint).host}: ${message}`);
+        // A client/query error is not likely to improve by sending the same query elsewhere.
+        if (response.status >= 400 && response.status < 500 && response.status !== 429) {
+          throw new Error(`OpenStreetMap search failed (${response.status})${detail ? `: ${detail.slice(0, 160)}` : ''}`);
+        }
+        continue;
+      }
+
+      payload = await response.json() as NonNullable<typeof payload>;
+      break;
+    } catch (error) {
+      if (error instanceof Error && error.message.startsWith('OpenStreetMap search failed (')) throw error;
+      failures.push(`${new URL(endpoint).host}: ${error instanceof Error ? error.message : 'request failed'}`);
+    }
+  }
+
+  if (!payload) {
+    throw new Error(`OpenStreetMap search failed: all Overpass endpoints were unavailable. ${failures.join('; ')}`);
   }
 
   const payload = await response.json() as {
