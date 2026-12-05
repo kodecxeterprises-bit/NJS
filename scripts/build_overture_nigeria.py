@@ -10,6 +10,7 @@ import duckdb
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / "public" / "data" / "overture-ng.json"
 MAX_BYTES = 24 * 1024 * 1024
+MAX_RECORDS = 70000
 # Nigeria-wide bounding box: west, south, east, north.
 BBOX = (2.6, 4.2, 14.7, 13.9)
 
@@ -59,8 +60,8 @@ def main() -> None:
           AND length(trim(names.primary)) > 1
           AND (operating_status IS NULL OR operating_status <> 'permanently_closed')
         ORDER BY confidence DESC NULLS LAST
-        LIMIT 100000
-        """,
+        LIMIT {MAX_RECORDS}
+        """.replace("LIMIT {MAX_RECORDS}", f"LIMIT {MAX_RECORDS}"),
         [parquet, west, east, south, north],
     ).fetchall()
     con.close()
@@ -78,7 +79,6 @@ def main() -> None:
             "website": str(website).strip() if website else None,
             "phone": str(phone).strip() if phone else None,
             "confidence": float(confidence) if confidence is not None else None,
-            "operatingStatus": str(operating_status) if operating_status else None,
         })
 
     OUTPUT.parent.mkdir(parents=True, exist_ok=True)
