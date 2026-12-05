@@ -7,12 +7,12 @@ The authenticated application now has one AI workspace at `/ai-assistant`. The p
 1. **Sourcing brief** — sends the user's natural-language requirement to `/api/ai/parse-brief` and displays the extracted fields.
 2. **Business matching** — sends the requirement to `/api/ai/match`. The Cloudflare Worker asks the configured AI provider to rank only completed NJS business profiles returned by Supabase. Candidate IDs are checked against the database result before matches are returned. Scores are relevance estimates, not guarantees or verification claims.
 3. **Profile builder** — uses `/api/ai/build-profile` to create a reviewable profile draft. The user explicitly applies the suggested fields. The description polishing action uses `/api/ai/improve-description`.
-4. **Lead discovery** — searches completed business profiles already registered on NJS through `/api/leads/generate`. It does not scrape the public web or manufacture contact data.
+4. **Global lead discovery** — searches completed NJS business profiles, Google Maps Places API (New), and external web listings through `/api/leads/generate`. Every result carries a source label; Google Maps results link back to Google Maps and web results link to their original pages. External businesses are not NJS members and are never marked NJS-verified.
 5. **Outreach studio** — drafts a message with `/api/ai/draft-outreach` and saves it through `/api/outreach/save-draft`. Sending is intentionally not advertised as available: `/api/outreach/send` returns an error until an outbound email provider is configured.
 
 ## Provider configuration
 
-The Cloudflare Worker uses OpenAI as its primary AI provider. `OPENAI_API_KEY` is required for the primary provider and `OPENAI_MODEL` optionally selects its model. Gemini 2.5 Flash (`GEMINI_API_KEY`) is used as a fallback when OpenAI is unavailable or its request fails. If neither provider is configured, AI endpoints report that the service is unavailable. No API key belongs in frontend source or this repository.
+The Cloudflare Worker uses Gemini as the primary AI provider, with OpenAI as an optional fallback. `GEMINI_API_KEY` configures Gemini; `OPENAI_API_KEY` and optional `OPENAI_MODEL` configure fallback. Global discovery additionally supports `GOOGLE_MAPS_API_KEY` for Places API (New) and `TAVILY_API_KEY` for external web search. These search providers are optional and fail independently, so NJS-only discovery continues to work when either external provider is not configured. Store all keys as Cloudflare Worker secrets; never place keys in frontend source or commit real keys.
 
 ## Where users should test
 
