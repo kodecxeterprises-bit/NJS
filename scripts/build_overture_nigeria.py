@@ -45,15 +45,19 @@ def main() -> None:
           names.primary AS name,
           basic_category AS category,
           addresses[1].freeform AS address,
+          addresses[1].locality AS locality,
+          addresses[1].region AS region,
           websites[1] AS website,
           phones[1] AS phone,
-          confidence
+          confidence,
+          operating_status
         FROM read_parquet(?, hive_partitioning=true)
         WHERE bbox.xmin BETWEEN ? AND ?
           AND bbox.ymin BETWEEN ? AND ?
           AND addresses[1].country = 'NG'
           AND names.primary IS NOT NULL
           AND length(trim(names.primary)) > 1
+          AND (operating_status IS NULL OR operating_status <> 'permanently_closed')
         ORDER BY confidence DESC NULLS LAST
         LIMIT 100000
         """,
@@ -63,15 +67,18 @@ def main() -> None:
 
     records = []
     for row in rows:
-        place_id, name, category, address, website, phone, confidence = row
+        place_id, name, category, address, locality, region, website, phone, confidence, operating_status = row
         records.append({
             "id": str(place_id),
             "name": str(name).strip(),
             "category": str(category).strip() if category else None,
             "address": str(address).strip() if address else None,
+            "city": str(locality).strip() if locality else None,
+            "region": str(region).strip() if region else None,
             "website": str(website).strip() if website else None,
             "phone": str(phone).strip() if phone else None,
             "confidence": float(confidence) if confidence is not None else None,
+            "operatingStatus": str(operating_status) if operating_status else None,
         })
 
     OUTPUT.parent.mkdir(parents=True, exist_ok=True)
