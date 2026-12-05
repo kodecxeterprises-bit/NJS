@@ -161,7 +161,7 @@ test('OpenStreetMap search identifies OSM3S open64 failures as provider infrastr
       assert.ok(error instanceof Error);
       assert.match(error.message, /all Overpass endpoints were unavailable/);
       assert.match(error.message, /provider-side failure/);
-      assert.match(error.message, /Overpass backend data-file error \\(open64\\)/);
+      assert.match(error.message, /Overpass backend data-file error \(open64\)/);
       return true;
     },
   );
