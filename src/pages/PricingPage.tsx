@@ -52,6 +52,16 @@ export const PricingPage: React.FC<PricingPageProps> = ({ onNavigate }) => {
   const [subscription, setSubscription] = useState<BillingSubscription | null>(null);
   const [loadingSubscription, setLoadingSubscription] = useState(false);
   const [changeBusy, setChangeBusy] = useState(false);
+  const [promoSlotsRemaining, setPromoSlotsRemaining] = useState<number | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    fetch('/api/billing/promo-status')
+      .then((response) => response.ok ? response.json() : null)
+      .then((result) => { if (active && result?.success) setPromoSlotsRemaining(Number(result.slotsRemaining)); })
+      .catch(() => undefined);
+    return () => { active = false; };
+  }, []);
 
   useEffect(() => {
     if (!user) {
@@ -149,6 +159,7 @@ export const PricingPage: React.FC<PricingPageProps> = ({ onNavigate }) => {
           </div>
           <h1 className="text-4xl font-extrabold tracking-tight sm:text-5xl lg:text-6xl">Make your next move <span className="text-primary">with NJS.</span></h1>
           <p className="mx-auto mt-5 max-w-2xl text-base leading-7 text-on-surface-variant sm:text-lg">Choose the billing schedule that works for your business. No surprises—your selected price and billing interval are shown before payment.</p>
+          {promoSlotsRemaining !== null && promoSlotsRemaining > 0 && <div className="mx-auto mt-6 inline-flex flex-col items-center rounded-2xl border border-primary/20 bg-primary/5 px-5 py-3 text-sm sm:flex-row sm:gap-2"><span className="font-extrabold text-primary">Launch offer:</span><span>First 50 verified new users get 1 month of Pro free.</span><span className="text-xs font-semibold text-on-surface-variant">{promoSlotsRemaining} {promoSlotsRemaining === 1 ? "slot" : "slots"} left</span></div>}
         </section>
 
         <section className="mb-10 flex flex-col items-center gap-4" aria-label="Choose billing interval">
