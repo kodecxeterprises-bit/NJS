@@ -196,6 +196,40 @@ export async function handleAppApi(
 
   const { db, user } = auth;
 
+  // Only sourcing brief parsing and the general NJS help assistant are free AI endpoints.
+  // Every other /api/ai route is protected by a server-side paid-plan entitlement check.
+  const isFreeAiRoute = path === '/api/ai/parse-brief' || path === '/api/ai/site-assistant';
+  if (path.startsWith('/api/ai/') && !isFreeAiRoute) {
+    const { data: subscriptions, error: subscriptionError } = await db
+      .from('subscriptions')
+      .select('plan_code, status, current_period_end')
+      .eq('user_id', user.id)
+      .in('status', ['active', 'non_renewing', 'past_due'])
+      .order('created_at', { ascending: false })
+      .limit(5);
+
+    if (subscriptionError) {
+      console.error('Could not verify AI subscription entitlement:', subscriptionError);
+      return reply({ error: 'We could not verify your subscription. Please try again shortly.' }, 503);
+    }
+
+    const now = Date.now();
+    const hasPaidAiAccess = (subscriptions ?? []).some((subscription: any) => {
+      const paidPlan = /^(pro|enterprise)_(monthly|annual)$/.test(String(subscription.plan_code ?? ''));
+      const validStatus = ['active', 'non_renewing', 'past_due'].includes(subscription.status);
+      const periodValid = !subscription.current_period_end || Date.parse(subscription.current_period_end) > now;
+      return paidPlan && validStatus && periodValid;
+    });
+
+    if (!hasPaidAiAccess) {
+      return reply({
+        error: 'This AI tool is available on NJS Pro and Enterprise plans.',
+        code: 'PREMIUM_REQUIRED',
+        upgradePath: '/pricing',
+      }, 403);
+    }
+  }
+
   const body =
     method === 'GET' || method === 'HEAD'
       ? {}
@@ -786,6 +820,58 @@ export async function handleAppApi(
     }
 
     return reply({ success: true });
+  }
+
+  if (path === '/api/ai/site-assistant' && method === 'POST') {
+    const message = String(body!.message ?? '').trim().slice(0, 2000);
+    const history = Array.isArray(body!.history)
+      ? body!.history.slice(-8).map((item: any) => ({
+          role: item?.role === 'assistant' ? 'assistant' : 'user',
+          content: String(item?.content ?? '').slice(0, 1200),
+        })).filter((item: any) => item.content)
+      : [];
+
+    if (!message) return reply({ error: 'Type a message first.' }, 400);
+
+    const siteGuide = [
+      'NJS is a B2B business networking and discovery platform.',
+      'Main areas and routes: Overview (/dashboard), Discover businesses (/discover), NJS AI Assistant (/ai-assistant), What I Need (/what-i-need), Opportunities (/opportunities), Connections (/connections), Messages (/messages), Saved Leads (/saved-leads), Notifications (/notifications), Profile (/profile), Settings (/settings), Billing (/billing), Help & Support (/contact), Pricing (/pricing).',
+      'The free plan includes business profiles, directory search and filters, AI sourcing brief parsing, and direct messaging on connect.',
+      'NJS Pro and Enterprise provide access to premium AI tools. Never claim a user has a paid plan or reveal private account, billing, or other users\' data.',
+      'Give concise, practical instructions. When users ask where something is, name the relevant page and explain how to get there.',
+      'Do not claim to perform account actions, payments, edits, or navigation. You may suggest the relevant NJS page.',
+      'If a question is about a current account-specific issue, direct the user to Help & Support (/contact) or Settings (/settings).',
+      'If you do not know a product detail, say so rather than inventing it.',
+    ].join('\\n');
+
+    try {
+      const conversation = history.map((item: any) => `${item.role.toUpperCase()}: ${item.content}`).join('\\n');
+      const answer = await ai(
+        env,
+        `You are NJS Assistant, the friendly in-app guide for the NJS platform. Answer FAQs, explain site features, and help people navigate NJS.\\n\\nOFFICIAL SITE GUIDE:\\n${siteGuide}\\n\\nRECENT CHAT:\\n${conversation}\\n\\nUSER: ${message}\\n\\nReply in clear plain text. Keep it helpful and concise. Never invent features or claim to take actions.`,
+      );
+      if (!answer) return reply({ error: 'NJS Assistant is temporarily unavailable.' }, 503);
+
+      const lower = message.toLowerCase();
+      const links: Array<{ label: string; path: string }> = [];
+      const addLink = (label: string, path: string) => {
+        if (!links.some((item) => item.path === path)) links.push({ label, path });
+      };
+      if (/pric|plan|subscription|upgrade|pro|enterprise|payment|billing/.test(lower)) addLink('View plans', '/pricing');
+      if (/discover|find business|search business|directory|supplier|buyer/.test(lower)) addLink('Discover businesses', '/discover');
+      if (/match|lead|outreach|ai tool|premium/.test(lower)) addLink('NJS AI tools', '/ai-assistant');
+      if (/message|chat|inbox/.test(lower)) addLink('Messages', '/messages');
+      if (/profile|business profile|edit business/.test(lower)) addLink('My profile', '/profile');
+      if (/setting|password|account/.test(lower)) addLink('Settings', '/settings');
+      if (/support|help|problem|issue|ticket/.test(lower)) addLink('Help & Support', '/contact');
+      if (/opportunit|post a need|what i need/.test(lower)) addLink('Opportunities', '/opportunities');
+      if (/connect|connection/.test(lower)) addLink('Connections', '/connections');
+
+      return reply({ answer, links });
+    } catch (error) {
+      console.error('NJS Assistant failed:', error);
+      return reply({ error: 'NJS Assistant is temporarily unavailable. Please try again.' }, 502);
+    }
   }
 
   if (path === '/api/ai/parse-brief' && method === 'POST') {
