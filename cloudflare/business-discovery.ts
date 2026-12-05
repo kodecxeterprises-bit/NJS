@@ -79,7 +79,7 @@ function classifyProviderResponse(body: string): string | undefined {
     return 'Overpass backend data-file error (open64); provider infrastructure is unhealthy';
   }
   if (/runtime error:/i.test(normalized) || /Error\s*:/i.test(normalized)) {
-    return \`Overpass server runtime error: \${normalized.slice(0, 160)}\`;
+    return 'Overpass server runtime error: ' + normalized.slice(0, 160);
   }
   return undefined;
 }
