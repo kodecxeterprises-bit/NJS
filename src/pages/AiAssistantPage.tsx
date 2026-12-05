@@ -54,7 +54,7 @@ async function searchOvertureNigeria(query: string, location: string): Promise<L
   const terms = query.toLowerCase().split(/[^a-z0-9]+/).filter((term) => term.length > 2);
   const locationTerms = location.toLowerCase().split(/[^a-z0-9]+/).filter((term) => term.length > 2 && term !== 'nigeria');
   const matches = (index.records ?? []).map((place: any) => {
-    const haystack = [place.name, place.category, place.address].filter(Boolean).join(' ').toLowerCase();
+    const haystack = [place.name, place.category, place.address, place.city, place.region].filter(Boolean).join(' ').toLowerCase();
     const score = terms.filter((term) => haystack.includes(term)).length;
     const locationMatch = !locationTerms.length || locationTerms.some((term) => haystack.includes(term));
     return { place, score, locationMatch };
@@ -66,6 +66,7 @@ async function searchOvertureNigeria(query: string, location: string): Promise<L
     businessName: place.name,
     industry: place.category || undefined,
     country: 'Nigeria',
+    city: place.city || place.region || undefined,
     address: place.address || undefined,
     website: place.website || undefined,
     phone: place.phone || undefined,
