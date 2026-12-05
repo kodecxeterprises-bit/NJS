@@ -6,27 +6,16 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: njs-cloudflare-production
-  cancel-in-progress: false
-
 jobs:
-  deploy:
-    name: Validate and deploy NJS Worker
+  build-index:
+    name: Build Overture country shards
     runs-on: ubuntu-latest
     timeout-minutes: 35
-    env:
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
         with:
-          node-version: 22
+          ref: codex/supabase-auth-migration
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -36,8 +25,41 @@ jobs:
       - name: Install DuckDB
         run: python -m pip install --disable-pip-version-check duckdb==1.4.3
 
-      - name: Build global Overture Places country shards
-        run: python scripts/build_overture_nigeria.py
+      - name: Build spatially filtered country shards
+        run: python -u scripts/build_overture_nigeria.py
+
+      - name: Upload Overture index artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: njs-overture-country-shards
+          path: |
+            public/data/overture-index.json
+            public/data/overture-ng.json
+            public/data/overture/*.json
+          if-no-files-found: error
+          retention-days: 2
+
+  deploy:
+    name: Validate and deploy NJS Worker
+    needs: build-index
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    concurrency:
+      group: njs-cloudflare-production
+      cancel-in-progress: false
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Download Overture index artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: njs-overture-country-shards
+          path: public/data
 
       - name: Set up Bun
         uses: oven-sh/setup-bun@v2
@@ -76,24 +98,34 @@ jobs:
             echo "Production HTML references source code."
             exit 1
           fi
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          manifest = json.loads(Path("dist/data/overture-index.json").read_text())
+          countries = manifest.get("countries")
+          if not isinstance(countries, list) or not countries:
+              raise SystemExit("Global Overture manifest has no country shards.")
+          for item in countries:
+              shard = Path("dist/data") / item["file"]
+              if not shard.is_file() or shard.stat().st_size > 24 * 1024 * 1024:
+                  raise SystemExit(f"Missing or oversized shard: {shard}")
+          print(f"Validated {len(countries)} country shards.")
+          PY
 
       - name: Normalize and validate Cloudflare account ID
         shell: bash
         run: |
           set -euo pipefail
-
           account_id="$(printf '%s' "$CLOUDFLARE_ACCOUNT_ID" | tr -d '[:space:]')"
           account_id="${account_id#\"}"
           account_id="${account_id%\"}"
           account_id="${account_id#\'}"
           account_id="${account_id%\'}"
-
           if [[ ! "$account_id" =~ ^[A-Fa-f0-9]{32}$ ]]; then
             echo "::error::CLOUDFLARE_ACCOUNT_ID must be exactly 32 hexadecimal characters after trimming whitespace and surrounding quotes."
             echo "Received character count after normalization: ${#account_id}"
             exit 1
           fi
-
           echo "CLOUDFLARE_ACCOUNT_ID=$account_id" >> "$GITHUB_ENV"
           echo "Cloudflare account ID format validated (32 hexadecimal characters)."
 
