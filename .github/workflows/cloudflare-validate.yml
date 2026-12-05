@@ -1,0 +1,78 @@
+
+name: NJS Cloudflare Validation
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - codex/supabase-auth-migration
+
+permissions:
+  contents: read
+
+concurrency:
+  group: njs-cloudflare-validation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: Test and Build NJS
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: TypeScript validation
+        run: bun run lint
+
+      - name: Run automated tests
+        run: bun run test
+
+      - name: Build production frontend
+        run: bun run build
+        env:
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+
+      - name: Verify Cloudflare project files
+        run: |
+          set -euo pipefail
+
+          test -s dist/index.html
+          test -s wrangler.jsonc
+          test -s cloudflare/worker.ts
+          test -s cloudflare/app-routes.ts
+          test -s cloudflare/billing-routes.ts
+          test -s cloudflare/support-routes.ts
+
+          if grep -q '/src/main.tsx' dist/index.html; then
+            echo "ERROR: Production HTML references source code."
+            exit 1
+          fi
+
+          echo "All required Cloudflare project files verified."
+
+      - name: Validate Cloudflare Worker bundle
+        run: |
+          set -euo pipefail
+
+          npx --yes wrangler@4.156.0 deploy \
+            --dry-run \
+            --config wrangler.jsonc
+
+          echo "Cloudflare dry-run completed successfully."
