@@ -21,6 +21,16 @@ interface LeadItem {
   industry?: string;
   city?: string;
   country?: string;
+  source: 'njs' | 'google_maps' | 'external_web';
+  sourceLabel?: string;
+  address?: string;
+  phone?: string;
+  mapsUrl?: string;
+  url?: string;
+  snippet?: string;
+  rating?: number;
+  reviewCount?: number;
+  isVerified?: boolean;
 }
 
 const tools: { id: ToolId; label: string; description: string; icon: string }[] = [
@@ -48,6 +58,8 @@ export const AiAssistantPage: React.FC<AiAssistantPageProps> = ({ onNavigate, in
   const [leadQuery, setLeadQuery] = useState('');
   const [leadIndustry, setLeadIndustry] = useState('');
   const [leadLocation, setLeadLocation] = useState('');
+  const [leadSource, setLeadSource] = useState<'all' | 'njs' | 'google_maps' | 'web'>('all');
+  const [leadDiscoveryMeta, setLeadDiscoveryMeta] = useState<any>(null);
   const [leads, setLeads] = useState<LeadItem[]>([]);
   const [selectedLead, setSelectedLead] = useState<LeadItem | null>(null);
   const [outreachGoal, setOutreachGoal] = useState('Introduce our business and explore a partnership');
@@ -123,7 +135,7 @@ export const AiAssistantPage: React.FC<AiAssistantPageProps> = ({ onNavigate, in
     if (!leadQuery.trim() && !leadIndustry.trim()) throw new Error('Enter a search phrase or industry.');
     const result = await apiFetch('/api/leads/generate', {
       method: 'POST',
-      body: JSON.stringify({ query: leadQuery, industry: leadIndustry, location: leadLocation, count: 20 }),
+      body: JSON.stringify({ query: leadQuery, industry: leadIndustry, location: leadLocation, source: leadSource, count: 30 }),
     });
     const found: LeadItem[] = (result.leads ?? []).map((lead: any) => ({
       id: lead.id,
@@ -132,11 +144,24 @@ export const AiAssistantPage: React.FC<AiAssistantPageProps> = ({ onNavigate, in
       industry: lead.industry,
       city: lead.city,
       country: lead.country,
+      source: lead.source,
+      sourceLabel: lead.sourceLabel,
+      address: lead.address,
+      phone: lead.phone,
+      mapsUrl: lead.mapsUrl,
+      url: lead.url,
+      snippet: lead.snippet,
+      rating: lead.rating,
+      reviewCount: lead.reviewCount,
+      isVerified: lead.isVerified,
     }));
     setLeads(found);
-    setSelectedLead(found[0] ?? null);
-    setActiveTool('outreach');
-    setNotice(found.length ? `${found.length} matching businesses found in the NJS directory. Select one to draft outreach.` : 'No registered NJS businesses matched that search. Try a broader search.');
+    setLeadDiscoveryMeta({ providers: result.providers ?? {}, warnings: result.warnings ?? [] });
+    const njsResults = found.filter((lead) => lead.source === 'njs');
+    setSelectedLead(njsResults[0] ?? null);
+    setNotice(found.length
+      ? `${found.length} businesses discovered across the selected sources. Each result is labelled with its origin.`
+      : 'No businesses were returned. Check the selected sources, API configuration, or try a broader search.');
   });
 
   const draftOutreach = () => run(async () => {
@@ -211,9 +236,34 @@ export const AiAssistantPage: React.FC<AiAssistantPageProps> = ({ onNavigate, in
 
         {activeTool === 'profile' && <div className="grid gap-5 lg:grid-cols-[1fr_.9fr]"><div className="space-y-3"><label className="text-sm font-semibold text-on-surface">Tell us about your business</label><textarea className={`${inputClass} min-h-52 resize-y`} value={profileDescription} onChange={(e) => setProfileDescription(e.target.value)} placeholder="Write what your company does, products and services, capabilities, target customers, markets, and current needs…"/><div className="flex flex-wrap gap-2"><button className={primaryButton} disabled={busy || !profileDescription.trim()} onClick={buildProfile}><span className="material-symbols-outlined">auto_awesome</span> Build profile draft</button><button className={secondaryButton} disabled={busy || !profileDescription.trim()} onClick={polishDescription}><span className="material-symbols-outlined">edit_note</span> Polish description</button></div>{improvedDescription && <div className="rounded-xl border border-outline-variant/40 bg-surface-container-low p-3"><p className="text-xs font-bold uppercase tracking-wide text-on-surface-variant">Polished version</p><p className="mt-2 whitespace-pre-wrap text-sm text-on-surface">{improvedDescription}</p><button className={`${secondaryButton} mt-3`} onClick={() => { setProfileDescription(improvedDescription); setImprovedDescription(''); }}>Use this version</button></div>}<p className="text-xs text-on-surface-variant">Suggestions are based only on the description you provide. Nothing is saved until you review and apply it.</p></div><div className="rounded-2xl bg-surface-container-low p-4 sm:p-5"><h3 className="font-bold text-on-surface">Profile draft</h3>{generatedProfile ? <div className="mt-3 space-y-3 text-sm">{[['Business summary', generatedProfile.businessSummary], ['Industry', generatedProfile.industry], ['Business type', generatedProfile.businessType], ['Products', generatedProfile.products], ['Services', generatedProfile.services], ['Capabilities', generatedProfile.capabilities], ['Offers', generatedProfile.offers], ['Needs', generatedProfile.needs], ['Target customers', generatedProfile.targetCustomers], ['Markets', generatedProfile.markets], ['Keywords', generatedProfile.keywords]].map(([label, value]: any) => <div key={label}><p className="text-[11px] font-bold uppercase tracking-wide text-on-surface-variant">{label}</p><p className="mt-0.5 text-on-surface">{Array.isArray(value) ? value.join(', ') || 'Not identified' : value || 'Not identified'}</p></div>)}<button className={`${primaryButton} mt-2 w-full`} onClick={applyGeneratedProfile} disabled={busy}>Review and apply to my profile</button></div> : <p className="mt-3 text-sm text-on-surface-variant">Your generated profile draft will appear here for review.</p>}</div></div>}
 
-        {activeTool === 'leads' && <div className="space-y-4"><div className="grid gap-3 md:grid-cols-3"><div className="md:col-span-3"><label className="mb-1.5 block text-sm font-semibold text-on-surface">What kind of business are you looking for?</label><input className={inputClass} value={leadQuery} onChange={(e) => setLeadQuery(e.target.value)} placeholder="e.g. wholesale food packaging suppliers"/></div><div><label className="mb-1.5 block text-xs font-semibold text-on-surface-variant">Industry</label><input className={inputClass} value={leadIndustry} onChange={(e) => setLeadIndustry(e.target.value)} placeholder="Packaging"/></div><div><label className="mb-1.5 block text-xs font-semibold text-on-surface-variant">Location</label><input className={inputClass} value={leadLocation} onChange={(e) => setLeadLocation(e.target.value)} placeholder="Lagos, Nigeria"/></div><div className="flex items-end"><button className={`${primaryButton} w-full`} disabled={busy} onClick={discoverLeads}><span className="material-symbols-outlined">manage_search</span> Search NJS directory</button></div></div><div className="rounded-xl border border-outline-variant/30 bg-surface-container-low p-3 text-xs leading-relaxed text-on-surface-variant">Lead discovery currently searches businesses that have completed profiles on NJS. It does not scrape the public web or invent contact names, email addresses, or phone numbers.</div>{leads.length > 0 && <div className="grid gap-3 sm:grid-cols-2">{leads.map((lead) => <button key={lead.id} onClick={() => { setSelectedLead(lead); setActiveTool('outreach'); }} className="rounded-xl border border-outline-variant/40 bg-surface-container-lowest p-4 text-left hover:border-primary"><span className="block font-bold text-on-surface">{lead.businessName}</span><span className="mt-1 block text-xs text-on-surface-variant">{[lead.industry, lead.city, lead.country].filter(Boolean).join(' · ')}</span><span className="mt-3 inline-flex items-center gap-1 text-xs font-semibold text-primary">Draft outreach <span className="material-symbols-outlined text-sm">arrow_forward</span></span></button>)}</div>}</div>}
+        {activeTool === 'leads' && <div className="space-y-4">
+          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+            <div className="md:col-span-2 xl:col-span-4"><label className="mb-1.5 block text-sm font-semibold text-on-surface">What kind of business are you looking for?</label><input className={inputClass} value={leadQuery} onChange={(e) => setLeadQuery(e.target.value)} placeholder="e.g. wholesale food packaging suppliers"/></div>
+            <div><label className="mb-1.5 block text-xs font-semibold text-on-surface-variant">Industry</label><input className={inputClass} value={leadIndustry} onChange={(e) => setLeadIndustry(e.target.value)} placeholder="Packaging"/></div>
+            <div><label className="mb-1.5 block text-xs font-semibold text-on-surface-variant">Location</label><input className={inputClass} value={leadLocation} onChange={(e) => setLeadLocation(e.target.value)} placeholder="Lagos, Nigeria"/></div>
+            <div><label className="mb-1.5 block text-xs font-semibold text-on-surface-variant">Discovery sources</label><select className={inputClass} value={leadSource} onChange={(e) => setLeadSource(e.target.value as typeof leadSource)}><option value="all">All sources</option><option value="njs">NJS Community only</option><option value="google_maps">Google Maps only</option><option value="web">External web only</option></select></div>
+            <div className="flex items-end"><button className={`${primaryButton} w-full`} disabled={busy || (!leadQuery.trim() && !leadIndustry.trim())} onClick={discoverLeads}><span className="material-symbols-outlined">travel_explore</span> Search businesses</button></div>
+          </div>
+          <div className="rounded-xl border border-outline-variant/30 bg-surface-container-low p-3 text-xs leading-relaxed text-on-surface-variant">NJS searches its own registered businesses, Google Maps, and external websites. Every listing is labelled by its source. External listings are not NJS members or NJS-verified businesses. Google Maps results link back to Google Maps; web results link to their original pages.</div>
+          {leadDiscoveryMeta?.warnings?.length > 0 && <div className="rounded-xl border border-outline-variant/40 bg-surface-container-low p-3 text-xs leading-relaxed text-on-surface-variant"><strong>Some sources need attention:</strong><ul className="mt-1 list-disc pl-5">{leadDiscoveryMeta.warnings.map((warning: string, index: number) => <li key={index}>{warning}</li>)}</ul></div>}
+          {leads.length > 0 && <div className="grid gap-3 sm:grid-cols-2">{leads.map((lead) => <article key={lead.id} className="rounded-xl border border-outline-variant/40 bg-surface-container-lowest p-4">
+            <div className="flex flex-wrap items-start justify-between gap-2"><h3 className="font-bold text-on-surface">{lead.businessName}</h3><span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${lead.source === 'njs' ? 'bg-primary/10 text-primary' : lead.source === 'google_maps' ? 'bg-blue-500/10 text-blue-700 dark:text-blue-300' : 'bg-violet-500/10 text-violet-700 dark:text-violet-300'}`}>{lead.sourceLabel || 'External source'}</span></div>
+            <p className="mt-1 text-xs text-on-surface-variant">{[lead.industry, lead.city, lead.country, lead.address].filter(Boolean).join(' · ')}</p>
+            {lead.phone && <p className="mt-2 text-xs text-on-surface-variant">Phone: {lead.phone}</p>}
+            {typeof lead.rating === 'number' && <p className="mt-2 text-xs text-on-surface-variant">Rating: {lead.rating.toFixed(1)}{lead.reviewCount ? ` · ${lead.reviewCount} reviews` : ''}</p>}
+            {lead.snippet && <p className="mt-2 text-xs leading-relaxed text-on-surface-variant">{lead.snippet}</p>}
+            <div className="mt-3 flex flex-wrap gap-3 text-xs font-semibold">
+              {lead.source === 'njs' ? <button onClick={() => { setSelectedLead(lead); setActiveTool('outreach'); }} className="text-primary hover:underline">Draft outreach <span className="material-symbols-outlined align-middle text-sm">arrow_forward</span></button> : <>
+                {lead.mapsUrl && <a href={lead.mapsUrl} target="_blank" rel="noreferrer" className="text-primary hover:underline">Open in Google Maps ↗</a>}
+                {lead.url && <a href={lead.url} target="_blank" rel="noreferrer" className="text-primary hover:underline">View original listing ↗</a>}
+                {lead.website && lead.source === 'google_maps' && <a href={lead.website} target="_blank" rel="noreferrer" className="text-primary hover:underline">Business website ↗</a>}
+              </>}
+            </div>
+          </article>)}</div>}
+          {leadDiscoveryMeta?.providers && <p className="text-[11px] text-on-surface-variant">Sources searched: {Object.entries(leadDiscoveryMeta.providers).filter(([, value]: any) => value.searched).map(([key, value]: any) => `${key === 'njs' ? 'NJS' : key === 'google_maps' ? 'Google Maps' : 'External web'} (${value.count})`).join(' · ') || 'None yet'}</p>}
+        </div>}
 
-        {activeTool === 'outreach' && <div className="grid gap-5 lg:grid-cols-[.8fr_1.2fr]"><div className="space-y-4"><div><label className="mb-1.5 block text-sm font-semibold text-on-surface">Selected business</label><select className={inputClass} value={selectedLead?.id ?? ''} onChange={(e) => setSelectedLead(leads.find((lead) => lead.id === e.target.value) ?? null)}><option value="">Choose a business from Lead Discovery</option>{leads.map((lead) => <option key={lead.id} value={lead.id}>{lead.businessName}</option>)}</select><button className="mt-2 text-xs font-semibold text-primary hover:underline" onClick={() => setActiveTool('leads')}>Find businesses in NJS directory</button></div><div><label className="mb-1.5 block text-sm font-semibold text-on-surface">Outreach goal</label><input className={inputClass} value={outreachGoal} onChange={(e) => setOutreachGoal(e.target.value)}/></div><div><label className="mb-1.5 block text-sm font-semibold text-on-surface">Tone</label><select className={inputClass} value={outreachTone} onChange={(e) => setOutreachTone(e.target.value)}><option>Professional and direct</option><option>Warm and conversational</option><option>Formal and concise</option><option>Confident and persuasive</option></select></div><button className={primaryButton} disabled={busy || !selectedLead} onClick={draftOutreach}><span className="material-symbols-outlined">edit_note</span> Generate outreach draft</button></div><div className="space-y-3"><label className="text-sm font-semibold text-on-surface">Message editor</label><textarea className={`${inputClass} min-h-72 resize-y leading-relaxed`} value={outreachDraft} onChange={(e) => setOutreachDraft(e.target.value)} placeholder="Your AI-generated message will appear here. You can edit it before saving."/><div className="flex flex-wrap gap-2"><button className={secondaryButton} disabled={!outreachDraft.trim()} onClick={() => { void navigator.clipboard?.writeText(outreachDraft); setNotice('Draft copied to clipboard.'); }}><span className="material-symbols-outlined text-base">content_copy</span> Copy</button><button className={primaryButton} disabled={busy || !outreachDraft.trim()} onClick={saveOutreach}><span className="material-symbols-outlined text-base">save</span> Save draft</button></div><p className="text-xs text-on-surface-variant">Saving stores your draft in NJS. Sending is unavailable because no outbound email provider is configured.</p></div></div>}
+        {activeTool === 'outreach' && <div className="grid gap-5 lg:grid-cols-[.8fr_1.2fr]"><div className="space-y-4"><div><label className="mb-1.5 block text-sm font-semibold text-on-surface">Selected business</label><select className={inputClass} value={selectedLead?.id ?? ''} onChange={(e) => setSelectedLead(leads.find((lead) => lead.id === e.target.value) ?? null)}><option value="">Choose an NJS business from Lead Discovery</option>{leads.filter((lead) => lead.source === 'njs').map((lead) => <option key={lead.id} value={lead.id}>{lead.businessName}</option>)}</select><button className="mt-2 text-xs font-semibold text-primary hover:underline" onClick={() => setActiveTool('leads')}>Find businesses across all sources</button></div><div><label className="mb-1.5 block text-sm font-semibold text-on-surface">Outreach goal</label><input className={inputClass} value={outreachGoal} onChange={(e) => setOutreachGoal(e.target.value)}/></div><div><label className="mb-1.5 block text-sm font-semibold text-on-surface">Tone</label><select className={inputClass} value={outreachTone} onChange={(e) => setOutreachTone(e.target.value)}><option>Professional and direct</option><option>Warm and conversational</option><option>Formal and concise</option><option>Confident and persuasive</option></select></div><button className={primaryButton} disabled={busy || !selectedLead} onClick={draftOutreach}><span className="material-symbols-outlined">edit_note</span> Generate outreach draft</button></div><div className="space-y-3"><label className="text-sm font-semibold text-on-surface">Message editor</label><textarea className={`${inputClass} min-h-72 resize-y leading-relaxed`} value={outreachDraft} onChange={(e) => setOutreachDraft(e.target.value)} placeholder="Your AI-generated message will appear here. You can edit it before saving."/><div className="flex flex-wrap gap-2"><button className={secondaryButton} disabled={!outreachDraft.trim()} onClick={() => { void navigator.clipboard?.writeText(outreachDraft); setNotice('Draft copied to clipboard.'); }}><span className="material-symbols-outlined text-base">content_copy</span> Copy</button><button className={primaryButton} disabled={busy || !outreachDraft.trim()} onClick={saveOutreach}><span className="material-symbols-outlined text-base">save</span> Save draft</button></div><p className="text-xs text-on-surface-variant">Saving stores your draft in NJS. Sending is unavailable because no outbound email provider is configured.</p></div></div>}
       </section>
 
       <footer className="flex flex-col gap-2 rounded-2xl border border-outline-variant/30 bg-surface-container-low p-4 text-xs text-on-surface-variant sm:flex-row sm:items-center sm:justify-between"><span>AI responses are suggestions. Check important business details before acting on them.</span><button onClick={() => onNavigate('saved-leads')} className="font-semibold text-primary hover:underline">View saved leads and drafts <span className="material-symbols-outlined align-middle text-sm">arrow_forward</span></button></footer>
