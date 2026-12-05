@@ -4,6 +4,26 @@ export interface AIProviderEnv extends OpenAIEnv {
   GEMINI_API_KEY?: string;
 }
 
+async function providerError(provider: string, response: Response): Promise<string> {
+  const body = await response.text().catch(() => "");
+  let detail = "";
+
+  try {
+    const parsed = JSON.parse(body) as {
+      error?: { message?: string; code?: string; status?: string };
+    };
+    detail = [
+      parsed.error?.message,
+      parsed.error?.code,
+      parsed.error?.status,
+    ].filter(Boolean).join(" / ");
+  } catch {
+    detail = body.replace(/\s+/g, " ").trim();
+  }
+
+  return `${provider} API request failed with status ${response.status}${detail ? `: ${detail.slice(0, 400)}` : "."}`;
+}
+
 export async function generateAIText(
   env: AIProviderEnv,
   prompt: string,
@@ -15,7 +35,9 @@ export async function generateAIText(
     try {
       return await generateOpenAIText(env, prompt, fetcher);
     } catch (error) {
-      failures.push(error instanceof Error ? error.message : 'OpenAI request failed');
+      const message = error instanceof Error ? error.message : 'OpenAI request failed';
+      failures.push(message);
+      console.error('[NJS AI] OpenAI provider failed:', message);
     }
   }
 
@@ -38,7 +60,7 @@ export async function generateAIText(
       );
 
       if (!response.ok) {
-        throw new Error(`Gemini API request failed with status ${response.status}.`);
+        throw new Error(await providerError('Gemini', response));
       }
 
       const data = await response.json() as {
@@ -52,7 +74,9 @@ export async function generateAIText(
       if (!result) throw new Error('Gemini returned no text output.');
       return result;
     } catch (error) {
-      failures.push(error instanceof Error ? error.message : 'Gemini request failed');
+      const message = error instanceof Error ? error.message : 'Gemini request failed';
+      failures.push(message);
+      console.error('[NJS AI] Gemini provider failed:', message);
     }
   }
 
