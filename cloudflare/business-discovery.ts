@@ -73,6 +73,16 @@ function responseDetail(body: string): string {
   return normalized.slice(0, 180);
 }
 
+function classifyProviderResponse(body: string): string | undefined {
+  const normalized = body.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+  if (/OSM3S Response/i.test(normalized) && /runtime error:\s*open64:\s*2\s+No such file or directory/i.test(normalized)) {
+    return 'Overpass backend data-file error (open64); provider infrastructure is unhealthy';
+  }
+  if (/runtime error:/i.test(normalized) || /Error\s*:/i.test(normalized)) {
+    return \`Overpass server runtime error: \${normalized.slice(0, 160)}\`;
+  }
+  return undefined;
+}
 function isOverpassPayload(value: unknown): value is OverpassPayload {
   return Boolean(
     value
@@ -138,8 +148,9 @@ out center tags 40;`;
 
       const trimmedBody = responseBody.trim();
       if (!trimmedBody || trimmedBody.startsWith('<?xml') || trimmedBody.startsWith('<')) {
-        const detail = responseDetail(trimmedBody);
-        failures.push(`${host}: expected JSON but received ${trimmedBody.startsWith('<') ? 'XML/HTML' : 'an empty response'}${detail ? ` — ${detail}` : ''}`);
+        const providerFailure = classifyProviderResponse(trimmedBody);
+        const detail = providerFailure ?? responseDetail(trimmedBody);
+        failures.push(\`\${host}: \${providerFailure ? 'provider-side failure' : \`expected JSON but received \${trimmedBody.startsWith('<') ? 'XML/HTML' : 'an empty response'}\`}\${detail ? \` — \${detail}\` : ''}\`);
         continue;
       }
 
