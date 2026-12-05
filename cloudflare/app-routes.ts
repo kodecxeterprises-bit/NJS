@@ -786,6 +786,122 @@ export async function handleAppApi(
     });
   }
 
+  // NJS Global Connect: save an inquiry against an external listing and hand the user off
+  // to a verified public contact channel. A handoff is not proof of delivery or receipt.
+  if (path === '/api/global-connect/inquiries' && method === 'GET') {
+    const { data, error } = await db
+      .from('external_business_inquiries')
+      .select('id,business_name,source,source_listing_id,industry,location,contact_method,status,message,created_at,handed_off_at')
+      .eq('user_id', user.id)
+      .order('created_at', { ascending: false })
+      .limit(50);
+
+    if (error) {
+      console.error('Global Connect inquiry history failed:', error);
+      return reply({ error: 'Could not load your Global Connect inquiries.' }, 500);
+    }
+
+    return reply({ inquiries: data ?? [] });
+  }
+
+  if (path === '/api/global-connect/inquiries' && method === 'POST') {
+    const businessName = String(body!.businessName ?? '').trim().slice(0, 180);
+    const source = String(body!.source ?? '');
+    const sourceListingId = String(body!.sourceListingId ?? '').trim().slice(0, 300);
+    const message = String(body!.message ?? '').trim().slice(0, 5000);
+    const contactMethod = String(body!.contactMethod ?? '');
+    const phone = String(body!.phone ?? '').trim().slice(0, 80);
+    const email = String(body!.email ?? '').trim().slice(0, 254);
+    const website = String(body!.website ?? '').trim().slice(0, 1000);
+    const industry = String(body!.industry ?? '').trim().slice(0, 120);
+    const location = String(body!.location ?? '').trim().slice(0, 180);
+
+    if (!businessName || !sourceListingId || !message) {
+      return reply({ error: 'Business, listing reference and inquiry message are required.' }, 400);
+    }
+    if (!['openstreetmap', 'wikidata', 'overture'].includes(source)) {
+      return reply({ error: 'Only external business listings can use the external inquiry relay.' }, 400);
+    }
+    if (message.length < 10) {
+      return reply({ error: 'Please write a little more so the business understands your inquiry.' }, 400);
+    }
+
+    const phoneDigits = phone.replace(/[^0-9]/g, '');
+    const validEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+    let safeWebsite = '';
+    try {
+      const parsedWebsite = new URL(website);
+      if (parsedWebsite.protocol === 'https:' || parsedWebsite.protocol === 'http:') {
+        safeWebsite = parsedWebsite.toString();
+      }
+    } catch {
+      safeWebsite = '';
+    }
+
+    const contactLinks: Record<string, string> = {};
+    if (phoneDigits.length >= 7) {
+      contactLinks.whatsapp = `https://wa.me/${phoneDigits}?text=${encodeURIComponent(message)}`;
+      contactLinks.phone = `tel:+${phoneDigits}`;
+    }
+    if (validEmail) {
+      contactLinks.email = `mailto:${email}?subject=${encodeURIComponent('Business inquiry via NJS')}&body=${encodeURIComponent(message)}`;
+    }
+    if (safeWebsite) contactLinks.website = safeWebsite;
+
+    if (!['whatsapp', 'email', 'phone', 'website'].includes(contactMethod) || !contactLinks[contactMethod]) {
+      return reply({ error: 'That contact method is not available in the public listing. Choose one of the available channels.' }, 400);
+    }
+
+    const { data, error } = await db
+      .from('external_business_inquiries')
+      .insert({
+        user_id: user.id,
+        business_name: businessName,
+        source,
+        source_listing_id: sourceListingId,
+        industry: industry || null,
+        location: location || null,
+        website: safeWebsite || null,
+        phone: phoneDigits || null,
+        email: validEmail ? email : null,
+        message,
+        contact_method: contactMethod,
+        status: 'prepared',
+      })
+      .select('id,business_name,source,source_listing_id,contact_method,status,message,created_at')
+      .single();
+
+    if (error || !data) {
+      console.error('Global Connect inquiry creation failed:', error);
+      return reply({ error: 'Could not save your inquiry. Please try again.' }, 500);
+    }
+
+    return reply({
+      success: true,
+      inquiry: data,
+      contactLinks,
+      handoffNotice: 'Your inquiry is saved in NJS. Opening an external contact channel does not confirm delivery or receipt.',
+    }, 201);
+  }
+
+  const globalInquiryHandoff = path.match(/^\\/api\\/global-connect\\/inquiries\\/([^/]+)\\/handoff$/);
+  if (globalInquiryHandoff && method === 'POST') {
+    const { data, error } = await db
+      .from('external_business_inquiries')
+      .update({ status: 'handed_off', handed_off_at: new Date().toISOString() })
+      .eq('id', globalInquiryHandoff[1])
+      .eq('user_id', user.id)
+      .eq('status', 'prepared')
+      .select('id,status,handed_off_at')
+      .maybeSingle();
+
+    if (error) {
+      console.error('Global Connect handoff update failed:', error);
+      return reply({ error: 'Could not update inquiry status.' }, 500);
+    }
+    return reply({ success: true, inquiry: data });
+  }
+
   if (path === '/api/notifications' && method === 'GET') {
     const { data, error } = await db
       .from('notifications')
