@@ -21,7 +21,7 @@ interface LeadItem {
   industry?: string;
   city?: string;
   country?: string;
-  source: 'njs' | 'openstreetmap';
+  source: 'njs' | 'openstreetmap' | 'wikidata';
   sourceLabel?: string;
   address?: string;
   phone?: string;
@@ -58,7 +58,7 @@ export const AiAssistantPage: React.FC<AiAssistantPageProps> = ({ onNavigate, in
   const [leadQuery, setLeadQuery] = useState('');
   const [leadIndustry, setLeadIndustry] = useState('');
   const [leadLocation, setLeadLocation] = useState('');
-  const [leadSource, setLeadSource] = useState<'all' | 'njs' | 'openstreetmap'>('all');
+  const [leadSource, setLeadSource] = useState<'all' | 'njs' | 'openstreetmap' | 'wikidata'>('all');
   const [leadDiscoveryMeta, setLeadDiscoveryMeta] = useState<any>(null);
   const [leads, setLeads] = useState<LeadItem[]>([]);
   const [selectedLead, setSelectedLead] = useState<LeadItem | null>(null);
@@ -241,10 +241,10 @@ export const AiAssistantPage: React.FC<AiAssistantPageProps> = ({ onNavigate, in
             <div className="md:col-span-2 xl:col-span-4"><label className="mb-1.5 block text-sm font-semibold text-on-surface">What kind of business are you looking for?</label><input className={inputClass} value={leadQuery} onChange={(e) => setLeadQuery(e.target.value)} placeholder="e.g. wholesale food packaging suppliers"/></div>
             <div><label className="mb-1.5 block text-xs font-semibold text-on-surface-variant">Industry</label><input className={inputClass} value={leadIndustry} onChange={(e) => setLeadIndustry(e.target.value)} placeholder="Packaging"/></div>
             <div><label className="mb-1.5 block text-xs font-semibold text-on-surface-variant">Location</label><input className={inputClass} value={leadLocation} onChange={(e) => setLeadLocation(e.target.value)} placeholder="Lagos, Nigeria"/></div>
-            <div><label className="mb-1.5 block text-xs font-semibold text-on-surface-variant">Discovery sources</label><select className={inputClass} value={leadSource} onChange={(e) => setLeadSource(e.target.value as typeof leadSource)}><option value="all">All sources</option><option value="njs">NJS Community only</option><option value="openstreetmap">OpenStreetMap only</option></select></div>
+            <div><label className="mb-1.5 block text-xs font-semibold text-on-surface-variant">Discovery sources</label><select className={inputClass} value={leadSource} onChange={(e) => setLeadSource(e.target.value as typeof leadSource)}><option value="all">All sources</option><option value="njs">NJS Community only</option><option value="openstreetmap">OpenStreetMap only</option><option value="wikidata">Wikidata only</option></select></div>
             <div className="flex items-end"><button className={`${primaryButton} w-full`} disabled={busy || (!leadQuery.trim() && !leadIndustry.trim())} onClick={discoverLeads}><span className="material-symbols-outlined">travel_explore</span> Search businesses</button></div>
           </div>
-          <div className="rounded-xl border border-outline-variant/30 bg-surface-container-low p-3 text-xs leading-relaxed text-on-surface-variant">NJS searches its registered businesses and OpenStreetMap data. Every listing is labelled by its source. OpenStreetMap listings are not NJS members or NJS-verified businesses, and link back to OpenStreetMap. Coverage depends on community mapping.</div>
+          <div className="rounded-xl border border-outline-variant/30 bg-surface-container-low p-3 text-xs leading-relaxed text-on-surface-variant">NJS searches its registered businesses, OpenStreetMap, and Wikidata. Every listing is labelled by its source. External listings are not NJS members or NJS-verified businesses. OpenStreetMap coverage depends on community mapping; Wikidata is a supplementary knowledge base and may have sparse or outdated business details.</div>
           {leadDiscoveryMeta?.warnings?.length > 0 && <div className="rounded-xl border border-outline-variant/40 bg-surface-container-low p-3 text-xs leading-relaxed text-on-surface-variant"><strong>Some sources need attention:</strong><ul className="mt-1 list-disc pl-5">{leadDiscoveryMeta.warnings.map((warning: string, index: number) => <li key={index}>{warning}</li>)}</ul></div>}
           {leads.length > 0 && <div className="grid gap-3 sm:grid-cols-2">{leads.map((lead) => <article key={lead.id} className="rounded-xl border border-outline-variant/40 bg-surface-container-lowest p-4">
             <div className="flex flex-wrap items-start justify-between gap-2"><h3 className="font-bold text-on-surface">{lead.businessName}</h3><span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${lead.source === 'njs' ? 'bg-primary/10 text-primary' : 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'}`}>{lead.sourceLabel || 'External source'}</span></div>
