@@ -747,7 +747,7 @@ export async function handleAppApi(
 
     return reply({
       leads, total: leads.length, sourceScope: scope, providers, warnings,
-      attribution: [includeOsm ? '© OpenStreetMap contributors' : '', includeWikidata ? 'Wikidata data; see https://www.wikidata.org/wiki/Wikidata:Licensing' : ''].filter(Boolean),
+      attribution: [includeOsm ? '© OpenStreetMap contributors' : '', includeWikidata ? 'Wikidata data; see https://www.wikidata.org/wiki/Wikidata:Licensing' : ''].filter(Boolean).join(' · ') || undefined,
     });
   }
 
