@@ -1,7 +1,7 @@
 
 import { createClient } from '@supabase/supabase-js';
 import { generateAIText } from './ai-provider';
-import { searchExternalWeb, searchGooglePlaces } from './business-discovery';
+import { searchOpenStreetMap } from './business-discovery';
 
 type Env = {
   SUPABASE_URL: string;
@@ -9,8 +9,6 @@ type Env = {
   OPENAI_API_KEY?: string;
   OPENAI_MODEL?: string;
   GEMINI_API_KEY?: string;
-  GOOGLE_MAPS_API_KEY?: string;
-  TAVILY_API_KEY?: string;
 };
 
 const reply = (body: unknown, status = 200) =>
@@ -665,128 +663,70 @@ export async function handleAppApi(
   }
 
   if (path === '/api/leads/generate' && method === 'POST') {
-    const query = [
-      body!.query,
-      body!.industry,
-      body!.businessType,
-      body!.requirements,
-    ]
-      .filter(Boolean)
-      .map((value: unknown) => String(value).trim())
-      .filter(Boolean)
-      .join(' ')
-      .slice(0, 320);
+    const query = [body!.query, body!.industry, body!.businessType, body!.requirements]
+      .filter(Boolean).map((value: unknown) => String(value).trim()).filter(Boolean).join(' ').slice(0, 320);
     const location = String(body!.location ?? '').trim().slice(0, 120);
-    const scope = String(body!.source ?? 'all');
-    const allowedScopes = ['all', 'njs', 'google_maps', 'web'];
+    const requestedScope = String(body!.source ?? 'all');
+    // Keep older clients working: the previous "web" source selector now uses OpenStreetMap.
+    const scope = requestedScope === 'web' || requestedScope === 'google_maps' ? 'openstreetmap' : requestedScope;
+    const allowedScopes = ['all', 'njs', 'openstreetmap'];
 
-    if (!query) {
-      return reply({ error: 'Describe the leads you need' }, 400);
-    }
-    if (!allowedScopes.includes(scope)) {
-      return reply({ error: 'Choose a supported discovery source' }, 400);
-    }
+    if (!query) return reply({ error: 'Describe the leads you need' }, 400);
+    if (!allowedScopes.includes(scope)) return reply({ error: 'Choose a supported discovery source' }, 400);
 
     const includeNjs = scope === 'all' || scope === 'njs';
-    const includeMaps = scope === 'all' || scope === 'google_maps';
-    const includeWeb = scope === 'all' || scope === 'web';
+    const includeOsm = scope === 'all' || scope === 'openstreetmap';
     const providers = {
       njs: { configured: true, searched: false, count: 0 },
-      google_maps: { configured: Boolean(env.GOOGLE_MAPS_API_KEY?.trim()), searched: false, count: 0 },
-      external_web: { configured: Boolean(env.TAVILY_API_KEY?.trim()), searched: false, count: 0 },
+      openstreetmap: { configured: true, searched: false, count: 0 },
     };
     const warnings: string[] = [];
-    const searches: Promise<unknown>[] = [];
+    const searches: Promise<any[]>[] = [];
 
     if (includeNjs) {
       searches.push((async () => {
-        const { data, error } = await db
-          .from('business_profiles')
-          .select('*')
-          .eq('onboarding_completed', true)
-          .neq('owner_id', user.id)
-          .limit(100);
+        const { data, error } = await db.from('business_profiles')
+          .select('*').eq('onboarding_completed', true).neq('owner_id', user.id).limit(100);
         if (error) throw error;
-
-        const terms = [query, location]
-          .join(' ')
-          .toLowerCase()
-          .split(/\W+/)
-          .filter((term: string) => term.length > 2);
-        const matches = (data ?? [])
-          .map((business: any) => ({
-            business,
-            score: terms.filter((term: string) =>
-              [
-                business.business_name,
-                business.industry,
-                business.business_type,
-                business.city,
-                business.country,
-                business.business_description,
-                ...(business.products ?? []),
-                ...(business.services ?? []),
-                ...(business.business_keywords ?? []),
-              ]
-                .join(' ')
-                .toLowerCase()
-                .includes(term),
-            ).length,
-          }))
-          .filter((item: any) => item.score > 0)
-          .sort((a: any, b: any) => b.score - a.score)
-          .slice(0, 20);
-
+        const terms = [query, location].join(' ').toLowerCase().split(/\W+/).filter((term: string) => term.length > 2);
+        const matches = (data ?? []).map((business: any) => ({
+          business,
+          score: terms.filter((term: string) => [
+            business.business_name, business.industry, business.business_type, business.city,
+            business.country, business.business_description, ...(business.products ?? []),
+            ...(business.services ?? []), ...(business.business_keywords ?? []),
+          ].join(' ').toLowerCase().includes(term)).length,
+        })).filter((item: any) => item.score > 0).sort((a: any, b: any) => b.score - a.score).slice(0, 20);
         providers.njs.searched = true;
         providers.njs.count = matches.length;
         return matches.map((item: any) => ({
-          id: item.business.id,
-          businessName: item.business.business_name,
-          website: item.business.website,
-          industry: item.business.industry,
-          city: item.business.city,
-          country: item.business.country,
-          source: 'njs',
-          sourceLabel: 'NJS Community',
-          isVerified: item.business.is_verified === true,
+          id: item.business.id, businessName: item.business.business_name, website: item.business.website,
+          industry: item.business.industry, city: item.business.city, country: item.business.country,
+          source: 'njs', sourceLabel: 'NJS Community', isVerified: item.business.is_verified === true,
           businessProfile: mapPublicBusiness(item.business),
         }));
       })());
     }
 
-    if (includeMaps && env.GOOGLE_MAPS_API_KEY?.trim()) {
-      searches.push(searchGooglePlaces(env.GOOGLE_MAPS_API_KEY.trim(), query, location).then((results) => {
-        providers.google_maps.searched = true;
-        providers.google_maps.count = results.length;
+    if (includeOsm) {
+      searches.push(searchOpenStreetMap(query, location).then((results) => {
+        providers.openstreetmap.searched = true;
+        providers.openstreetmap.count = results.length;
         return results;
       }));
-    } else if (includeMaps) {
-      warnings.push('Google Maps search is not configured. Add GOOGLE_MAPS_API_KEY to the Cloudflare Worker.');
-    }
-
-    if (includeWeb && env.TAVILY_API_KEY?.trim()) {
-      searches.push(searchExternalWeb(env.TAVILY_API_KEY.trim(), query, location).then((results) => {
-        providers.external_web.searched = true;
-        providers.external_web.count = results.length;
-        return results;
-      }));
-    } else if (includeWeb) {
-      warnings.push('External web search is not configured. Add TAVILY_API_KEY to the Cloudflare Worker.');
     }
 
     const settled = await Promise.allSettled(searches);
     const collected: any[] = [];
     for (const result of settled) {
-      if (result.status === 'fulfilled' && Array.isArray(result.value)) {
-        collected.push(...result.value);
-      } else if (result.status === 'rejected') {
+      if (result.status === 'fulfilled') collected.push(...result.value);
+      else {
         const message = result.reason instanceof Error ? result.reason.message : 'A discovery provider failed.';
         console.error('[NJS Global Discovery]', message);
         warnings.push(message);
       }
     }
 
-    // Keep one listing per business name, preferring NJS, then Google Maps, then web.
     const seen = new Set<string>();
     const leads = collected.filter((lead) => {
       const key = String(lead.businessName ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -796,11 +736,8 @@ export async function handleAppApi(
     }).slice(0, 30);
 
     return reply({
-      leads,
-      total: leads.length,
-      sourceScope: scope,
-      providers,
-      warnings,
+      leads, total: leads.length, sourceScope: scope, providers, warnings,
+      attribution: includeOsm ? '© OpenStreetMap contributors' : undefined,
     });
   }
 
