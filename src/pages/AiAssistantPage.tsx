@@ -33,41 +33,88 @@ interface LeadItem {
   isVerified?: boolean;
 }
 
-let overtureNigeriaIndexPromise: Promise<any> | null = null;
+let overtureManifestPromise: Promise<any> | null = null;
+const overtureShardPromises = new Map<string, Promise<any>>();
 
-async function searchOvertureNigeria(query: string, location: string): Promise<LeadItem[]> {
-  if (!/nigeria|delta|lagos|abuja|asaba|onitsha|benin|enugu|port harcourt|owerri|uyo|calabar|jos|kaduna|kano|ibadan|abeokuta|ilorin|maiduguri|sokoto|makurdi/i.test(location)) {
-    throw new Error('Enter Nigeria or a Nigerian city/state in Location to search the Overture Nigeria index.');
-  }
-  if (!overtureNigeriaIndexPromise) {
-    overtureNigeriaIndexPromise = fetch('/data/overture-ng.json', {
+const countryAliases: Record<string, string[]> = {
+  US: ['usa', 'u.s.', 'u.s.a.'], GB: ['uk', 'u.k.', 'britain', 'great britain'],
+  AE: ['uae', 'u.a.e.'], KR: ['south korea'], KP: ['north korea'],
+  CZ: ['czech republic'], TR: ['turkiye'], RU: ['russia'],
+  VN: ['vietnam'], BO: ['bolivia'], TZ: ['tanzania'], CD: ['dr congo', 'drc'],
+  CG: ['republic of the congo'], CI: ['ivory coast'], MM: ['burma'],
+};
+
+async function getOvertureManifest(): Promise<any> {
+  if (!overtureManifestPromise) {
+    overtureManifestPromise = fetch('/data/overture-index.json', {
       headers: { Accept: 'application/json' },
       cache: 'no-cache',
-    })
-      .then(async (response) => {
-        const contentType = response.headers.get('content-type') || '';
-        if (!response.ok) {
-          throw new Error(`Overture index request failed (HTTP ${response.status}). Run the Overture Nigeria refresh workflow and confirm the deployed site is using the NJS Cloudflare Worker.`);
-        }
-        if (!contentType.toLowerCase().includes('application/json')) {
-          const preview = (await response.text()).slice(0, 120).replace(/\\s+/g, ' ');
-          throw new Error(`The Overture index URL returned ${contentType || 'an unknown content type'} instead of JSON. The server returned: ${preview}. This usually means the index file is missing from the deployed site's static assets or the app is being opened on a different deployment.`);
-        }
-        const index = await response.json();
-        if (!index || !Array.isArray(index.records)) {
-          throw new Error('The deployed Overture index is not in the expected format. Refresh the Nigeria index and try again.');
-        }
-        return index;
-      })
-      .catch((error) => {
-        overtureNigeriaIndexPromise = null;
-        throw error;
-      });
+    }).then(async (response) => {
+      const contentType = response.headers.get('content-type') || '';
+      if (!response.ok) throw new Error(`Overture global manifest request failed (HTTP ${response.status}). Run the global Overture refresh workflow and confirm the latest NJS deployment.`);
+      if (!contentType.toLowerCase().includes('application/json')) {
+        const preview = (await response.text()).slice(0, 120).replace(/\\s+/g, ' ');
+        throw new Error(`The Overture manifest returned ${contentType || 'an unknown content type'} instead of JSON: ${preview}`);
+      }
+      const manifest = await response.json();
+      if (!manifest || !Array.isArray(manifest.countries)) throw new Error('The Overture global manifest is not in the expected format.');
+      return manifest;
+    }).catch((error) => {
+      overtureManifestPromise = null;
+      throw error;
+    });
   }
-  const index = await overtureNigeriaIndexPromise;
+  return overtureManifestPromise;
+}
+
+function resolveOvertureCountry(location: string, countries: any[]): { code: string; name: string } {
+  const normalized = location.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  if (!normalized) throw new Error('Enter a location with a country name, for example “Tokyo, Japan” or “Asaba, Nigeria”.');
+  const displayNames = new Intl.DisplayNames(['en'], { type: 'region' });
+  const match = countries.map((country) => {
+    const code = String(country.code || '').toUpperCase();
+    const name = displayNames.of(code) || code;
+    const candidates = [name, code, ...(countryAliases[code] || [])]
+      .map((value) => value.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim())
+      .filter(Boolean);
+    return { code, name, candidates };
+  }).filter((country) => country.code.length === 2)
+    .find((country) => country.candidates.some((candidate) => ` ${normalized} `.includes(` ${candidate} `)));
+  if (!match) throw new Error('Include the country in Location so NJS can select the correct global Overture shard, e.g. “Lagos, Nigeria” or “Berlin, Germany”.');
+  return { code: match.code, name: match.name };
+}
+
+async function searchOverturePlaces(query: string, location: string): Promise<LeadItem[]> {
+  const manifest = await getOvertureManifest();
+  const country = resolveOvertureCountry(location, manifest.countries);
+  const shardInfo = manifest.countries.find((item: any) => item.code === country.code);
+  if (!shardInfo) throw new Error(`Overture currently has no indexed shard for ${country.name}. Try another discovery source or a nearby country.`);
+  if (!overtureShardPromises.has(country.code)) {
+    const shardPromise = fetch(`/data/${shardInfo.file}`, {
+      headers: { Accept: 'application/json' },
+      cache: 'no-cache',
+    }).then(async (response) => {
+      const contentType = response.headers.get('content-type') || '';
+      if (!response.ok) throw new Error(`Overture ${country.name} shard request failed (HTTP ${response.status}). Refresh the global Overture index.`);
+      if (!contentType.toLowerCase().includes('application/json')) {
+        const preview = (await response.text()).slice(0, 120).replace(/\\s+/g, ' ');
+        throw new Error(`The Overture ${country.name} shard returned ${contentType || 'an unknown content type'} instead of JSON: ${preview}`);
+      }
+      const index = await response.json();
+      if (!index || index.country !== country.code || !Array.isArray(index.records)) throw new Error(`The Overture ${country.name} shard is not in the expected format.`);
+      return index;
+    }).catch((error) => {
+      overtureShardPromises.delete(country.code);
+      throw error;
+    });
+    overtureShardPromises.set(country.code, shardPromise);
+  }
+  const index = await overtureShardPromises.get(country.code)!;
   const terms = query.toLowerCase().split(/[^a-z0-9]+/).filter((term) => term.length > 2);
-  const locationTerms = location.toLowerCase().split(/[^a-z0-9]+/).filter((term) => term.length > 2 && term !== 'nigeria');
-  const matches = (index.records ?? []).map((place: any) => {
+  const normalizedLocation = location.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const locationTerms = normalizedLocation.split(/\\s+/)
+    .filter((term) => term.length > 2 && !country.name.toLowerCase().split(/[^a-z0-9]+/).includes(term));
+  const matches = index.records.map((place: any) => {
     const haystack = [place.name, place.category, place.address, place.city, place.region].filter(Boolean).join(' ').toLowerCase();
     const score = terms.filter((term) => haystack.includes(term)).length;
     const locationMatch = !locationTerms.length || locationTerms.some((term) => haystack.includes(term));
@@ -76,16 +123,16 @@ async function searchOvertureNigeria(query: string, location: string): Promise<L
     .sort((a: any, b: any) => b.score - a.score || (b.place.confidence ?? 0) - (a.place.confidence ?? 0))
     .slice(0, 30);
   return matches.map(({ place }: any) => ({
-    id: 'overture:' + place.id,
+    id: `overture:${country.code}:${place.id}`,
     businessName: place.name,
     industry: place.category || undefined,
-    country: 'Nigeria',
+    country: country.name,
     city: place.city || place.region || undefined,
     address: place.address || undefined,
     website: place.website || undefined,
     phone: place.phone || undefined,
     source: 'overture' as const,
-    sourceLabel: 'Overture Maps',
+    sourceLabel: `Overture Maps · ${country.name}`,
     url: 'https://explore.overturemaps.org/',
     snippet: 'Public places dataset · verify current business details independently.',
   }));
@@ -215,7 +262,7 @@ export const AiAssistantPage: React.FC<AiAssistantPageProps> = ({ onNavigate, in
     }));
     if (leadSource === 'all' || leadSource === 'overture') {
       try {
-        const overture = await searchOvertureNigeria(
+        const overture = await searchOverturePlaces(
           [leadQuery, leadIndustry].filter(Boolean).join(' '),
           leadLocation,
         );
@@ -320,10 +367,10 @@ export const AiAssistantPage: React.FC<AiAssistantPageProps> = ({ onNavigate, in
             <div className="md:col-span-2 xl:col-span-4"><label className="mb-1.5 block text-sm font-semibold text-on-surface">What kind of business are you looking for?</label><input className={inputClass} value={leadQuery} onChange={(e) => setLeadQuery(e.target.value)} placeholder="e.g. wholesale food packaging suppliers"/></div>
             <div><label className="mb-1.5 block text-xs font-semibold text-on-surface-variant">Industry</label><input className={inputClass} value={leadIndustry} onChange={(e) => setLeadIndustry(e.target.value)} placeholder="Packaging"/></div>
             <div><label className="mb-1.5 block text-xs font-semibold text-on-surface-variant">Location</label><input className={inputClass} value={leadLocation} onChange={(e) => setLeadLocation(e.target.value)} placeholder="Lagos, Nigeria"/></div>
-            <div><label className="mb-1.5 block text-xs font-semibold text-on-surface-variant">Discovery sources</label><select className={inputClass} value={leadSource} onChange={(e) => setLeadSource(e.target.value as typeof leadSource)}><option value="all">All sources</option><option value="njs">NJS Community only</option><option value="openstreetmap">OpenStreetMap only</option><option value="wikidata">Wikidata only</option><option value="overture">Overture Maps only (Nigeria)</option></select></div>
+            <div><label className="mb-1.5 block text-xs font-semibold text-on-surface-variant">Discovery sources</label><select className={inputClass} value={leadSource} onChange={(e) => setLeadSource(e.target.value as typeof leadSource)}><option value="all">All sources</option><option value="njs">NJS Community only</option><option value="openstreetmap">OpenStreetMap only</option><option value="wikidata">Wikidata only</option><option value="overture">Overture Maps only (Global)</option></select></div>
             <div className="flex items-end"><button className={`${primaryButton} w-full`} disabled={busy || (!leadQuery.trim() && !leadIndustry.trim())} onClick={discoverLeads}><span className="material-symbols-outlined">travel_explore</span> Search businesses</button></div>
           </div>
-          <div className="rounded-xl border border-outline-variant/30 bg-surface-container-low p-3 text-xs leading-relaxed text-on-surface-variant">NJS searches its registered businesses, OpenStreetMap, Wikidata, and the Overture Maps Places dataset for Nigeria. Every listing is labelled by its source. External listings are not NJS members or NJS-verified businesses. Overture is a public places dataset; records can be incomplete, duplicated, or outdated and should be independently verified. Nigeria is the first supported Overture region.</div>
+          <div className="rounded-xl border border-outline-variant/30 bg-surface-container-low p-3 text-xs leading-relaxed text-on-surface-variant">NJS searches its registered businesses, OpenStreetMap, Wikidata, and the global Overture Maps Places index. Include a country in Location so NJS can load the matching country shard. Every listing is labelled by its source. External listings are not NJS members or NJS-verified businesses. Overture is a public places dataset; records can be incomplete, duplicated, or outdated and should be independently verified.</div>
           {leadDiscoveryMeta?.warnings?.length > 0 && <div className="rounded-xl border border-outline-variant/40 bg-surface-container-low p-3 text-xs leading-relaxed text-on-surface-variant"><strong>Some sources need attention:</strong><ul className="mt-1 list-disc pl-5">{leadDiscoveryMeta.warnings.map((warning: string, index: number) => <li key={index}>{warning}</li>)}</ul></div>}
           {leads.length > 0 && <div className="grid gap-3 sm:grid-cols-2">{leads.map((lead) => <article key={lead.id} className="rounded-xl border border-outline-variant/40 bg-surface-container-lowest p-4">
             <div className="flex flex-wrap items-start justify-between gap-2"><h3 className="font-bold text-on-surface">{lead.businessName}</h3><span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${lead.source === 'njs' ? 'bg-primary/10 text-primary' : 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'}`}>{lead.sourceLabel || 'External source'}</span></div>
