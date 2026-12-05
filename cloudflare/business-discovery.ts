@@ -301,8 +301,7 @@ export async function searchWikidata(
         businessName: name,
         source: 'wikidata' as const,
         sourceLabel: 'Wikidata',
-        industry: description || undefined,
-        city: location.split(',')[0]?.trim() || undefined,
+        
         url: 'https://www.wikidata.org/wiki/' + id,
         snippet: description ? description + ' · Wikidata knowledge-base entry; verify current business details independently.' : 'Wikidata knowledge-base entry; verify current business details independently.',
       });
