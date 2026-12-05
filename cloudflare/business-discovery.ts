@@ -11,6 +11,7 @@ export interface DiscoveryResult {
   address?: string;
   website?: string;
   phone?: string;
+  email?: string;
   mapsUrl?: string;
   url?: string;
   snippet?: string;
@@ -188,6 +189,7 @@ out center tags 40;`;
     const address = displayAddress(tags, element.center ?? element);
     const website = safeHttpUrl(tags['contact:website'] ?? tags.website);
     const phone = tags['contact:phone'] ?? tags.phone;
+    const email = tags['contact:email'] ?? tags.email;
     const lat = element.center?.lat ?? element.lat;
     const lon = element.center?.lon ?? element.lon;
     const mapsUrl = lat !== undefined && lon !== undefined
@@ -206,6 +208,7 @@ out center tags 40;`;
       address,
       website,
       phone,
+      email,
       mapsUrl,
       url: mapsUrl,
       snippet: tags.description?.slice(0, 400),
