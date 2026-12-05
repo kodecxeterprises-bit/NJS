@@ -20,7 +20,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: njs-overture-nigeria-refresh
+  group: njs-cloudflare-production
   cancel-in-progress: false
 
 jobs:
