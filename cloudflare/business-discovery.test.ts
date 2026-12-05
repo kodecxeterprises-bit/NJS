@@ -2,7 +2,22 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { searchOpenStreetMap } from './business-discovery';
 
-test('OpenStreetMap search queries Overpass and normalizes business listings with attribution links', async () => {
+const listing = {
+  type: 'node',
+  id: 123,
+  lat: 6.198,
+  lon: 6.731,
+  tags: {
+    name: 'Example Computer Repairs',
+    shop: 'computer',
+    'addr:street': 'Nnebisi Road',
+    'addr:city': 'Asaba',
+    website: 'https://example.com',
+    phone: '+234 800 000 0000',
+  },
+};
+
+test('OpenStreetMap search queries Overpass and normalizes business listings', async () => {
   let requestUrl = '';
   let requestBody = '';
   const results = await searchOpenStreetMap(
@@ -11,22 +26,7 @@ test('OpenStreetMap search queries Overpass and normalizes business listings wit
     async (input, init) => {
       requestUrl = String(input);
       requestBody = String(init?.body ?? '');
-      return Response.json({
-        elements: [{
-          type: 'node',
-          id: 123,
-          lat: 6.198,
-          lon: 6.731,
-          tags: {
-            name: 'Example Computer Repairs',
-            shop: 'computer',
-            'addr:street': 'Nnebisi Road',
-            'addr:city': 'Asaba',
-            website: 'https://example.com',
-            phone: '+234 800 000 0000',
-          },
-        }],
-      });
+      return Response.json({ elements: [listing] });
     },
   );
 
@@ -50,31 +50,99 @@ test('OpenStreetMap search returns no results when no location is supplied', asy
   assert.deepEqual(results, []);
 });
 
-test('OpenStreetMap search falls back when the primary Overpass endpoint returns 521', async () => {
+test('OpenStreetMap search falls back after an HTTP 521 response', async () => {
   const attempted: string[] = [];
   const results = await searchOpenStreetMap('shops', 'Asaba', async (input) => {
     const url = String(input);
     attempted.push(url);
     if (url.includes('overpass-api.de')) return new Response('origin unavailable', { status: 521 });
-    return Response.json({ elements: [{
-      type: 'node',
-      id: 456,
-      lat: 6.2,
-      lon: 6.7,
-      tags: { name: 'Fallback Listing', shop: 'computer' },
-    }] });
+    return Response.json({ elements: [listing] });
   });
 
   assert.deepEqual(attempted, [
     'https://overpass-api.de/api/interpreter',
     'https://overpass.kumi.systems/api/interpreter',
   ]);
-  assert.equal(results[0].businessName, 'Fallback Listing');
+  assert.equal(results[0].businessName, 'Example Computer Repairs');
 });
 
-test('OpenStreetMap provider failures are surfaced after all fallback endpoints fail', async () => {
+test('OpenStreetMap search treats XML/HTML success responses as provider failures and continues fallback', async () => {
+  const attempted: string[] = [];
+  const results = await searchOpenStreetMap('shops', 'Asaba', async (input) => {
+    const url = String(input);
+    attempted.push(url);
+    if (url.includes('overpass-api.de')) {
+      return new Response('<?xml version="1.0"?><html>upstream error</html>', {
+        status: 200,
+        headers: { 'Content-Type': 'text/html' },
+      });
+    }
+    if (url.includes('overpass.kumi.systems')) {
+      return new Response('<?xml version="1.0"?><osm><remark>busy</remark></osm>', {
+        status: 200,
+        headers: { 'Content-Type': 'application/xml' },
+      });
+    }
+    return Response.json({ elements: [listing] });
+  });
+
+  assert.equal(attempted.length, 3);
+  assert.match(attempted[2], /overpass\.private\.coffee/);
+  assert.equal(results[0].businessName, 'Example Computer Repairs');
+});
+
+test('OpenStreetMap search falls back when a provider returns malformed JSON', async () => {
+  const attempted: string[] = [];
+  const results = await searchOpenStreetMap('shops', 'Asaba', async (input) => {
+    attempted.push(String(input));
+    if (attempted.length === 1) return new Response('{not-json', { status: 200 });
+    return Response.json({ elements: [listing] });
+  });
+
+  assert.equal(attempted.length, 2);
+  assert.equal(results[0].businessName, 'Example Computer Repairs');
+});
+
+test('OpenStreetMap search falls back when a provider returns JSON without an elements array', async () => {
+  const attempted: string[] = [];
+  const results = await searchOpenStreetMap('shops', 'Asaba', async () => {
+    attempted.push('attempt');
+    return attempted.length === 1
+      ? Response.json({ message: 'temporarily unavailable' })
+      : Response.json({ elements: [listing] });
+  });
+
+  assert.equal(attempted.length, 2);
+  assert.equal(results[0].businessName, 'Example Computer Repairs');
+});
+
+test('OpenStreetMap search continues after a provider timeout', async () => {
+  let attempts = 0;
+  const results = await searchOpenStreetMap('shops', 'Asaba', async () => {
+    attempts += 1;
+    if (attempts === 1) throw new DOMException('The operation timed out', 'TimeoutError');
+    return Response.json({ elements: [listing] });
+  });
+
+  assert.equal(attempts, 2);
+  assert.equal(results[0].businessName, 'Example Computer Repairs');
+});
+
+test('OpenStreetMap provider failures are described after all fallback endpoints fail', async () => {
   await assert.rejects(
-    searchOpenStreetMap('shops', 'Asaba', async () => new Response('busy', { status: 429 })),
-    /all Overpass endpoints were unavailable/,
+    searchOpenStreetMap('shops', 'Asaba', async (input) => {
+      const url = String(input);
+      if (url.includes('overpass-api.de')) return new Response('busy', { status: 429 });
+      if (url.includes('overpass.kumi.systems')) return new Response('<?xml version="1.0"?><html>busy</html>');
+      return new Response('{broken', { status: 200 });
+    }),
+    (error: unknown) => {
+      assert.ok(error instanceof Error);
+      assert.match(error.message, /all Overpass endpoints were unavailable/);
+      assert.match(error.message, /HTTP 429/);
+      assert.match(error.message, /XML\/HTML/);
+      assert.match(error.message, /not valid JSON/);
+      return true;
+    },
   );
 });
