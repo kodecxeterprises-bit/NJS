@@ -2,7 +2,10 @@
 """Build a compact Nigeria-only Overture Places index for NJS static assets."""
 import json
 import os
+import time
+from datetime import date
 from pathlib import Path
+from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 import duckdb
@@ -15,17 +18,80 @@ MAX_RECORDS = 70000
 BBOX = (2.6, 4.2, 14.7, 13.9)
 
 
-def latest_release() -> str:
+def _fetch_json(url: str) -> dict:
     request = Request(
-        "https://stac.overturemaps.org/catalog.json",
-        headers={"User-Agent": "NJS-Overture-Index/1.0"},
+        url,
+        headers={
+            "User-Agent": "NJS-Overture-Index/1.0 (+https://github.com/kodecxeterprises-bit/NJS)",
+            "Accept": "application/json",
+        },
     )
     with urlopen(request, timeout=30) as response:
-        catalog = json.load(response)
-    release = catalog.get("latest")
-    if not isinstance(release, str) or not release:
-        raise RuntimeError("Overture STAC did not provide a latest release.")
-    return release
+        return json.load(response)
+
+
+def latest_release() -> str:
+    catalog_url = "https://stac.overturemaps.org/catalog.json"
+    last_error = None
+
+    # STAC is authoritative. Retry temporary throttling and network failures.
+    for attempt in range(4):
+        try:
+            catalog = _fetch_json(catalog_url)
+            release = catalog.get("latest")
+            if isinstance(release, str) and release:
+                print(f"Using latest Overture STAC release: {release}")
+                return release
+            raise RuntimeError("Overture STAC did not provide a latest release.")
+        except HTTPError as error:
+            last_error = error
+            if error.code != 429 and error.code < 500:
+                break
+            retry_after = error.headers.get("Retry-After")
+            delay = int(retry_after) if retry_after and retry_after.isdigit() else 2 ** (attempt + 1)
+            if attempt < 3:
+                print(f"STAC returned HTTP {error.code}; retrying in {delay}s.")
+                time.sleep(min(delay, 30))
+        except (URLError, TimeoutError, OSError, ValueError) as error:
+            last_error = error
+            if attempt < 3:
+                delay = 2 ** (attempt + 1)
+                print(f"STAC lookup failed ({error}); retrying in {delay}s.")
+                time.sleep(delay)
+
+    # Fallback: Overture's published release calendar, mirrored on jsDelivr.
+    calendar_urls = [
+        "https://docs.overturemaps.org/release-calendar.json",
+        "https://cdn.jsdelivr.net/gh/OvertureMaps/docs@main/static/release-calendar.json",
+    ]
+    for calendar_url in calendar_urls:
+        try:
+            calendar = _fetch_json(calendar_url)
+            today = date.today().isoformat()
+            available = [
+                item for item in calendar.get("releases", [])
+                if isinstance(item, dict)
+                and isinstance(item.get("date"), str)
+                and item["date"] <= today
+                and isinstance(item.get("dataVersion"), str)
+                and item["dataVersion"]
+            ]
+            if available:
+                selected = max(available, key=lambda item: item["date"])
+                release = selected["dataVersion"]
+                print(
+                    f"STAC unavailable ({last_error}); using latest published "
+                    f"release-calendar entry: {release} ({selected['date']})."
+                )
+                return release
+        except (HTTPError, URLError, TimeoutError, OSError, ValueError) as error:
+            last_error = error
+            print(f"Release calendar fallback failed at {calendar_url}: {error}")
+
+    raise RuntimeError(
+        "Could not determine an Overture release from STAC or the release calendar. "
+        f"Last error: {last_error}"
+    )
 
 
 def main() -> None:
