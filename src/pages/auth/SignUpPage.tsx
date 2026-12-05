@@ -94,6 +94,10 @@ export const SignUpPage: React.FC<SignUpPageProps> = ({ onNavigate, onRegistered
             <p className="text-sm text-on-surface-variant text-center">
               Start your journey with NJS Enterprise today.
             </p>
+            <div className="mt-4 w-full rounded-xl border border-primary/20 bg-primary/5 px-4 py-3 text-center">
+              <p className="text-sm font-bold text-primary">First 50 verified signups get 1 month of NJS Pro free.</p>
+              <p className="mt-1 text-xs text-on-surface-variant">No payment details required. Your free month starts after email verification.</p>
+            </div>
           </div>
 
           {/* Continue with Google */}
