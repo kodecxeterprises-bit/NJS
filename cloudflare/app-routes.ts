@@ -893,7 +893,7 @@ export async function handleAppApi(
     }));
 
     if (!candidates.length) {
-      return reply({ matches: [], total: 0, ranking: 'openai' });
+      return reply({ matches: [], total: 0, ranking: 'none' });
     }
 
     const requesterContext = own ? {
@@ -922,7 +922,7 @@ export async function handleAppApi(
       );
 
       if (!text) {
-        return reply({ error: 'AI matching is not configured. Add OPENAI_API_KEY to the Cloudflare Worker.' }, 503);
+        return reply({ error: 'AI matching is not configured. Add GEMINI_API_KEY to the Cloudflare Worker.' }, 503);
       }
 
       const parsed = safeJson(text, null);
@@ -951,7 +951,7 @@ export async function handleAppApi(
       return reply({ matches, total: matches.length, ranking: 'ai' });
     } catch (matchError) {
       console.error('AI business matching failed:', matchError);
-      return reply({ error: 'AI matching is temporarily unavailable. Check your OpenAI configuration and try again.' }, 502);
+      return reply({ error: 'AI matching is temporarily unavailable. Check the configured AI provider keys in Cloudflare and try again.' }, 502);
     }
   }
 
