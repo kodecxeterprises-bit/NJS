@@ -277,7 +277,7 @@ export async function getBillingSubscription(request: Request, env: BillingEnv) 
 
   const { data: currentRows, error } = await auth.supabase
     .from("subscriptions")
-    .select("id, plan_code, status, amount_kobo, currency, current_period_start, current_period_end, cancel_at_period_end, cancelled_at, created_at")
+    .select("id, plan_code, status, amount_kobo, currency, current_period_start, current_period_end, cancel_at_period_end, cancelled_at, created_at, metadata")
     .eq("user_id", auth.user.id)
     .in("status", ["active", "non_renewing", "past_due"])
     .order("created_at", { ascending: false })
@@ -287,7 +287,7 @@ export async function getBillingSubscription(request: Request, env: BillingEnv) 
   if (!subscription) {
     const { data: latestRows, error: latestError } = await auth.supabase
       .from("subscriptions")
-      .select("id, plan_code, status, amount_kobo, currency, current_period_start, current_period_end, cancel_at_period_end, cancelled_at, created_at")
+      .select("id, plan_code, status, amount_kobo, currency, current_period_start, current_period_end, cancel_at_period_end, cancelled_at, created_at, metadata")
       .eq("user_id", auth.user.id)
       .order("created_at", { ascending: false })
       .limit(1);
@@ -330,6 +330,8 @@ export async function getBillingSubscription(request: Request, env: BillingEnv) 
     cancelAtPeriodEnd: subscription.cancel_at_period_end,
     cancelledAt: subscription.cancelled_at,
     createdAt: subscription.created_at,
+    isLaunchPromo: (subscription.metadata as any)?.launch_promo === true,
+    launchPromoSlot: (subscription.metadata as any)?.launch_promo_slot ?? null,
     latestPayment: payment,
     paymentHistory,
     scheduledChange: scheduled ? {
