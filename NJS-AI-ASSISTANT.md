@@ -12,7 +12,7 @@ The authenticated application now has one AI workspace at `/ai-assistant`. The p
 
 ## Provider configuration
 
-The Cloudflare Worker uses `OPENAI_API_KEY` and optionally `OPENAI_MODEL`. If no model is supplied, `cloudflare/openai.ts` defaults to `gpt-6-luna`. The AI helper can use Gemini only if a `GEMINI_API_KEY` is separately configured; OpenAI is attempted first when `OPENAI_API_KEY` is present. No API key belongs in frontend source or this repository.
+The Cloudflare Worker uses Gemini (`GEMINI_API_KEY`) as its primary AI provider, with the `gemini-2.5-flash` model. If Gemini is unavailable or its request fails, the Worker can use OpenAI as an optional fallback when `OPENAI_API_KEY` is configured; `OPENAI_MODEL` optionally selects the fallback model. If neither provider is configured, AI endpoints report that the service is unavailable. No API key belongs in frontend source or this repository.
 
 ## Where users should test
 

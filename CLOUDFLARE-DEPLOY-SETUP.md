@@ -22,7 +22,9 @@ Set these as Worker secrets (never put them in `wrangler.jsonc`, source files, o
 - `SUPABASE_SECRET_KEY`: the server-only Supabase secret/service-role key used by the Worker.
 - `PAYSTACK_SECRET_KEY`: Paystack secret key. Keep Test Mode keys while testing.
 - `PAYSTACK_WEBHOOK_SECRET`: configure if the webhook route uses a separate webhook verification secret.
-- `GEMINI_API_KEY`: required for AI brief parsing, profile generation, description improvement and outreach drafting. Those endpoints return a clear 503 when it is not configured.
+- `GEMINI_API_KEY`: primary provider for AI brief parsing, profile generation, description improvement, business matching and outreach drafting.
+- `OPENAI_API_KEY`: optional fallback if Gemini is unavailable or a Gemini request fails.
+- `OPENAI_MODEL`: optional model override for the OpenAI fallback.
 
 The Cloudflare dashboard can set Worker secrets under Workers & Pages → njs → Settings → Variables and Secrets. Also add `https://<your-worker-host>/verify-email` and `https://<your-worker-host>/reset-password` to Supabase Auth URL Configuration → Redirect URLs (along with your local development URLs if used). The GitHub deploy token and account ID are not substitutes for Worker runtime secrets.
 

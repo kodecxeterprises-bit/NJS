@@ -138,44 +138,58 @@ const mapOpportunity = (o: any, business?: any) => ({
 });
 
 async function ai(env: Env, prompt: string): Promise<string | null> {
-  if (env.OPENAI_API_KEY?.trim()) {
+  // Gemini is the primary provider.
+  if (env.GEMINI_API_KEY?.trim()) {
     try {
-      return await generateOpenAIText(env, prompt);
-    } catch (openAIError) {
-      if (!env.GEMINI_API_KEY?.trim()) {
-        throw openAIError;
+      const response = await fetch(
+        'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent',
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': env.GEMINI_API_KEY.trim(),
+          },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: prompt }] }],
+            generationConfig: {
+              temperature: 0.35,
+              maxOutputTokens: 1200,
+            },
+          }),
+          signal: AbortSignal.timeout(30_000),
+        },
+      );
+
+      if (!response.ok) {
+        throw new Error(`Gemini API request failed with status ${response.status}.`);
+      }
+
+      const data: any = await response.json();
+      const result = data.candidates?.[0]?.content?.parts
+        ?.map((part: any) => part.text ?? '')
+        .join('')
+        .trim();
+
+      if (!result) {
+        throw new Error('Gemini returned no text output.');
+      }
+
+      return result;
+    } catch (geminiError) {
+      console.error('Gemini provider failed; checking optional OpenAI fallback.', geminiError);
+
+      if (!env.OPENAI_API_KEY?.trim()) {
+        throw geminiError;
       }
     }
   }
 
-  if (!env.GEMINI_API_KEY?.trim()) {
-    return null;
+  // OpenAI is used only when configured and Gemini is unavailable or failed.
+  if (env.OPENAI_API_KEY?.trim()) {
+    return generateOpenAIText(env, prompt);
   }
 
-  const response = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(env.GEMINI_API_KEY)}`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: { temperature: 0.35 },
-      }),
-    },
-  );
-
-  if (!response.ok) {
-    throw new Error(`AI provider returned ${response.status}`);
-  }
-
-  const data: any = await response.json();
-
-  return (
-    data.candidates?.[0]?.content?.parts
-      ?.map((part: any) => part.text ?? '')
-      .join('')
-      .trim() ?? ''
-  );
+  return null;
 }
 
 function safeJson(text: string, fallback: any) {
