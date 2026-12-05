@@ -11,15 +11,20 @@ No Google Maps API key, paid search subscription, R2 bucket, or new paid storage
 
 ## Global Overture country shards
 
-The monthly builder scans the Overture Places release once, groups records by their ISO 3166-1 alpha-2 country code, and writes:
+The builder uses Overture's GeoParquet bounding-box columns to filter each country spatially **before** reading its records. This replaces the previous worldwide window-function query, which forced DuckDB to rank the entire global Places dataset and caused multi-hour runs.
+
+The initial rollout is global in reach but bounded to 28 configured countries across Africa, North America, Europe, the Middle East, Asia-Pacific, and South America. The supported country set is declared in `scripts/build_overture_nigeria.py`; adding a country means adding its west/south/east/north bounding box. This is an expanding worldwide rollout, not a claim that every country is indexed on day one.
+
+The builder writes:
 
 - `public/data/overture-index.json` — compact manifest listing available country codes, record counts, and shard paths.
-- `public/data/overture/<CC>.json` — one JSON shard per country.
+- `public/data/overture/<CC>.json` — one JSON shard per indexed country.
 - `public/data/overture-ng.json` — Nigeria compatibility copy retained for older clients and deployment checks.
 
 Lead Discovery reads the manifest, detects the country named in the Location field, and downloads only that country's shard. Include the country in Location, for example `Asaba, Nigeria`, `Tokyo, Japan`, or `Berlin, Germany`. City-only locations are ambiguous and should include a country.
 
-Each shard is kept below a 24 MiB safety cap, below Cloudflare's documented 25 MiB individual static-asset limit. Nigeria retains its previous 70,000-record cap; other countries are capped at 1,500 records each, ranked by Overture confidence. This is a bounded discovery index, not a promise that every business in every country is included. The global build scans a larger upstream dataset than the former Nigeria-only build, so its scheduled workflow can take longer.
+Each shard is kept below a 24 MiB safety cap. Nigeria retains its previous 70,000-record maximum; other countries are capped at 1,500 records each. The query uses a bounded `LIMIT` and sorts the selected records by Overture confidence locally, avoiding a global ranking operation. The index is a discovery sample, not a promise that every business in a country is included.
+
 
 ## Source quality and limitations
 
@@ -60,6 +65,6 @@ Supported `source` values: `all`, `njs`, `openstreetmap`, `wikidata`, and `overt
 
 ## Refresh and deployment
 
-The workflow `.github/workflows/overture-nigeria-refresh.yml` runs monthly or manually. It discovers the latest Overture release through STAC, builds country shards and the global manifest, validates the app, and deploys the refreshed static assets with Wrangler. The normal manual deployment workflow also rebuilds the Overture index so it cannot accidentally deploy an app version without the data assets.
+The workflow `.github/workflows/overture-nigeria-refresh.yml` runs monthly or manually. It builds country shards in a separate job and uploads them as a short-lived workflow artifact. A second job downloads the artifact, validates the app, and deploys under the production concurrency lock. The extraction job therefore no longer holds up ordinary production deployments while it processes the remote data.
 
 The workflow uses existing GitHub Actions secrets: `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `VITE_SUPABASE_URL`, and `VITE_SUPABASE_ANON_KEY`. It does not create or use R2. Cloudflare documents that static asset storage has no additional storage charge and static-asset requests are free; Worker API requests remain subject to the account's existing plan limits. No plan upgrade is part of this integration.
