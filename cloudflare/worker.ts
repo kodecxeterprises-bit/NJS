@@ -905,7 +905,11 @@ export default {
         return await handlePaystackWebhook(request, env);
       }
 
-      if (url.pathname === "/api/billing/promo-status") {\n        return await handleLaunchPromoStatus(request, env);\n      }\n\n      if (url.pathname === "/api/billing/diagnostics") {
+      if (url.pathname === "/api/billing/promo-status") {
+        return await handleLaunchPromoStatus(request, env);
+      }
+
+      if (url.pathname === "/api/billing/diagnostics") {
         return await diagnosePaystack(request, env);
       }
 
