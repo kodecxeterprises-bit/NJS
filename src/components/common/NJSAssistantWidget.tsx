@@ -49,7 +49,7 @@ export const NJSAssistantWidget: React.FC<NJSAssistantWidgetProps> = ({ onNaviga
   return (
     <div className="fixed bottom-5 right-5 z-[70]">
       {open && (
-        <section className="mb-3 flex h-[min( min(70vh, 560px), 560px)] w-[min( calc(100vw-2rem), 390px)] flex-col overflow-hidden rounded-3xl border border-outline-variant/50 bg-surface-container-lowest shadow-2xl" aria-label="NJS Assistant chat">
+        <section className="mb-3 flex h-[560px] max-h-[70vh] w-[390px] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-3xl border border-outline-variant/50 bg-surface-container-lowest shadow-2xl" aria-label="NJS Assistant chat">
           <header className="flex items-center justify-between bg-primary px-4 py-3 text-on-primary">
             <div className="flex items-center gap-3">
               <span className="flex h-9 w-9 items-center justify-center rounded-full bg-on-primary/15"><span className="material-symbols-outlined">support_agent</span></span>
