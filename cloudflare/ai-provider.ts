@@ -36,7 +36,7 @@ export async function generateAIText(
   if (env.GEMINI_API_KEY?.trim()) {
     try {
       const response = await fetcher(
-        'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent',
+        'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent',
         {
           method: 'POST',
           headers: {
