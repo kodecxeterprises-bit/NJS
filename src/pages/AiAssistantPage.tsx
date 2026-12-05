@@ -37,7 +37,7 @@ let overtureNigeriaIndexPromise: Promise<any> | null = null;
 
 async function searchOvertureNigeria(query: string, location: string): Promise<LeadItem[]> {
   if (!/nigeria|delta|lagos|abuja|asaba|onitsha|benin|enugu|port harcourt|owerri|uyo|calabar|jos|kaduna|kano|ibadan|abeokuta|ilorin|maiduguri|sokoto|makurdi/i.test(location)) {
-    return [];
+    throw new Error('Enter Nigeria or a Nigerian city/state in Location to search the Overture Nigeria index.');
   }
   if (!overtureNigeriaIndexPromise) {
     overtureNigeriaIndexPromise = fetch('/data/overture-ng.json')
