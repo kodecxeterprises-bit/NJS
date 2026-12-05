@@ -1,4 +1,4 @@
-export type DiscoverySource = 'njs' | 'google_maps' | 'external_web';
+export type DiscoverySource = 'njs' | 'openstreetmap';
 
 export interface DiscoveryResult {
   id: string;
@@ -14,10 +14,6 @@ export interface DiscoveryResult {
   mapsUrl?: string;
   url?: string;
   snippet?: string;
-  rating?: number;
-  reviewCount?: number;
-  isVerified?: boolean;
-  businessProfile?: unknown;
 }
 
 type Fetcher = typeof fetch;
@@ -32,124 +28,109 @@ function safeHttpUrl(value: unknown): string | undefined {
   }
 }
 
-export async function searchGooglePlaces(
-  apiKey: string,
+function cleanLocation(location: string): string {
+  return location.split(',')[0]?.trim().replace(/[.*+?^${}()|[\]\\]/g, '').slice(0, 80) ?? '';
+}
+
+function displayAddress(tags: Record<string, string>, center?: { lat?: number; lon?: number }): string | undefined {
+  const street = [tags['addr:housenumber'], tags['addr:street']].filter(Boolean).join(' ');
+  const locality = [tags['addr:suburb'], tags['addr:city'], tags['addr:state']].filter(Boolean).join(', ');
+  const address = [street, locality, tags['addr:country']].filter(Boolean).join(', ');
+  if (address) return address;
+  if (center?.lat !== undefined && center?.lon !== undefined) return `Coordinates: ${center.lat}, ${center.lon}`;
+  return undefined;
+}
+
+function category(tags: Record<string, string>): string | undefined {
+  const keys = ['shop', 'office', 'craft', 'amenity', 'healthcare', 'tourism', 'industrial', 'leisure'];
+  const key = keys.find((candidate) => tags[candidate] && tags[candidate] !== 'yes');
+  return key ? tags[key].replace(/_/g, ' ') : undefined;
+}
+
+export async function searchOpenStreetMap(
   query: string,
   location: string,
   fetcher: Fetcher = fetch,
 ): Promise<DiscoveryResult[]> {
-  const textQuery = [query, location].filter(Boolean).join(' in ').slice(0, 400);
-  const response = await fetcher('https://places.googleapis.com/v1/places:searchText', {
+  const areaName = cleanLocation(location);
+  if (!areaName) return [];
+
+  const escapedArea = areaName.replace(/"/g, '');
+  const searchTerms = query.toLowerCase().split(/[^a-z0-9]+/).filter((term) => term.length > 2).slice(0, 5);
+  const overpassQuery = `[out:json][timeout:18];
+area["name"~"^${escapedArea}$",i]["boundary"="administrative"]->.searchArea;
+(
+  nwr["name"]["shop"](area.searchArea);
+  nwr["name"]["office"](area.searchArea);
+  nwr["name"]["craft"](area.searchArea);
+  nwr["name"]["amenity"~"^(restaurant|cafe|fast_food|bank|pharmacy|hospital|clinic|fuel|car_repair|school|university|marketplace)$"](area.searchArea);
+  nwr["name"]["healthcare"](area.searchArea);
+  nwr["name"]["tourism"~"^(hotel|guest_house|hostel|motel)$"](area.searchArea);
+  nwr["name"]["industrial"](area.searchArea);
+  nwr["name"]["leisure"~"^(fitness_centre|sports_centre)$"](area.searchArea);
+);
+out center tags 40;`;
+
+  const response = await fetcher('https://overpass-api.de/api/interpreter', {
     method: 'POST',
     headers: {
-      'Content-Type': 'application/json',
-      'X-Goog-Api-Key': apiKey,
-      'X-Goog-FieldMask': [
-        'places.id',
-        'places.displayName',
-        'places.primaryTypeDisplayName',
-        'places.formattedAddress',
-        'places.websiteUri',
-        'places.googleMapsUri',
-        'places.nationalPhoneNumber',
-        'places.rating',
-        'places.userRatingCount',
-      ].join(','),
+      'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
+      'User-Agent': 'NJS-Global-Discovery/1.0 (business discovery)',
     },
-    body: JSON.stringify({ textQuery, pageSize: 10 }),
-    signal: AbortSignal.timeout(12_000),
+    body: new URLSearchParams({ data: overpassQuery }).toString(),
+    signal: AbortSignal.timeout(22_000),
   });
 
   if (!response.ok) {
     const detail = await response.text().catch(() => '');
-    throw new Error(`Google Maps search failed (${response.status})${detail ? `: ${detail.slice(0, 180)}` : ''}`);
+    throw new Error(`OpenStreetMap search failed (${response.status})${detail ? `: ${detail.slice(0, 160)}` : ''}`);
   }
 
   const payload = await response.json() as {
-    places?: Array<{
-      id?: string;
-      displayName?: { text?: string };
-      primaryTypeDisplayName?: { text?: string };
-      formattedAddress?: string;
-      websiteUri?: string;
-      googleMapsUri?: string;
-      nationalPhoneNumber?: string;
-      rating?: number;
-      userRatingCount?: number;
+    elements?: Array<{
+      type?: string;
+      id?: number;
+      lat?: number;
+      lon?: number;
+      center?: { lat?: number; lon?: number };
+      tags?: Record<string, string>;
     }>;
   };
 
-  return (payload.places ?? []).flatMap((place) => {
-    const businessName = place.displayName?.text?.trim();
+  const results = (payload.elements ?? []).flatMap((element) => {
+    const tags = element.tags ?? {};
+    const businessName = tags.name?.trim();
     if (!businessName) return [];
-    const address = place.formattedAddress;
-    const mapsUrl = safeHttpUrl(place.googleMapsUri)
-      ?? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([businessName, address].filter(Boolean).join(' '))}`;
+    const address = displayAddress(tags, element.center ?? element);
+    const website = safeHttpUrl(tags['contact:website'] ?? tags.website);
+    const phone = tags['contact:phone'] ?? tags.phone;
+    const lat = element.center?.lat ?? element.lat;
+    const lon = element.center?.lon ?? element.lon;
+    const mapsUrl = lat !== undefined && lon !== undefined
+      ? `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}#map=18/${lat}/${lon}`
+      : `https://www.openstreetmap.org/search?query=${encodeURIComponent([businessName, areaName].join(' '))}`;
+    const haystack = [businessName, category(tags), address, tags.description].filter(Boolean).join(' ').toLowerCase();
+    const score = searchTerms.filter((term) => haystack.includes(term)).length;
     return [{
-      id: `google:${place.id ?? encodeURIComponent(businessName)}`,
+      id: `osm:${element.type ?? 'item'}:${element.id ?? encodeURIComponent(businessName)}`,
       businessName,
-      source: 'google_maps' as const,
-      sourceLabel: 'Google Maps',
-      industry: place.primaryTypeDisplayName?.text,
+      source: 'openstreetmap' as const,
+      sourceLabel: 'OpenStreetMap',
+      industry: category(tags),
+      city: tags['addr:city'] ?? areaName,
+      country: tags['addr:country'],
       address,
-      website: safeHttpUrl(place.websiteUri),
-      phone: place.nationalPhoneNumber,
+      website,
+      phone,
       mapsUrl,
-      rating: typeof place.rating === 'number' ? place.rating : undefined,
-      reviewCount: typeof place.userRatingCount === 'number' ? place.userRatingCount : undefined,
+      url: mapsUrl,
+      snippet: tags.description?.slice(0, 400),
+      _score: score,
     }];
   });
-}
 
-export async function searchExternalWeb(
-  apiKey: string,
-  query: string,
-  location: string,
-  fetcher: Fetcher = fetch,
-): Promise<DiscoveryResult[]> {
-  const searchQuery = [
-    query,
-    location ? `in ${location}` : '',
-    'business company supplier service provider',
-  ].filter(Boolean).join(' ').slice(0, 390);
-
-  const response = await fetcher('https://api.tavily.com/search', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${apiKey}`,
-    },
-    body: JSON.stringify({
-      query: searchQuery,
-      search_depth: 'basic',
-      max_results: 10,
-      include_answer: false,
-      include_raw_content: false,
-    }),
-    signal: AbortSignal.timeout(12_000),
-  });
-
-  if (!response.ok) {
-    const detail = await response.text().catch(() => '');
-    throw new Error(`External web search failed (${response.status})${detail ? `: ${detail.slice(0, 180)}` : ''}`);
-  }
-
-  const payload = await response.json() as {
-    results?: Array<{ title?: string; url?: string; content?: string }>;
-  };
-
-  return (payload.results ?? []).flatMap((item, index) => {
-    const url = safeHttpUrl(item.url);
-    const businessName = item.title?.trim();
-    if (!url || !businessName) return [];
-    return [{
-      id: `web:${url}`,
-      businessName,
-      source: 'external_web' as const,
-      sourceLabel: 'External web',
-      website: url,
-      url,
-      snippet: item.content?.trim().slice(0, 500),
-    }];
-  });
+  return results
+    .sort((a, b) => b._score - a._score)
+    .slice(0, 30)
+    .map(({ _score: _ignored, ...result }) => result);
 }
