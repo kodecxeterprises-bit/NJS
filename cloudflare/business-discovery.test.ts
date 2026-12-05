@@ -153,7 +153,7 @@ test('OpenStreetMap search identifies OSM3S open64 failures as provider infrastr
       const url = String(input);
       if (url.includes('overpass-api.de')) return new Response('origin unavailable', { status: 521 });
       return new Response(
-        '<?xml version="1.0"?><osm3s><remark>runtime error: open64: 2 No such file or directory /</remark></osm3s>',
+        '<?xml version="1.0"?><osm3s><remark>OSM3S Response Error: runtime error: open64: 2 No such file or directory /</remark></osm3s>',
         { status: 200, headers: { 'Content-Type': 'application/xml' } },
       );
     }),
