@@ -31,16 +31,8 @@ export async function generateAIText(
 ): Promise<string | null> {
   const failures: string[] = [];
 
-  if (env.OPENAI_API_KEY?.trim()) {
-    try {
-      return await generateOpenAIText(env, prompt, fetcher);
-    } catch (error) {
-      const message = error instanceof Error ? error.message : 'OpenAI request failed';
-      failures.push(message);
-      console.error('[NJS AI] OpenAI provider failed:', message);
-    }
-  }
-
+  // Gemini is the primary provider. OpenAI is used only if Gemini is
+  // unavailable, unconfigured, or returns an error.
   if (env.GEMINI_API_KEY?.trim()) {
     try {
       const response = await fetcher(
@@ -77,6 +69,16 @@ export async function generateAIText(
       const message = error instanceof Error ? error.message : 'Gemini request failed';
       failures.push(message);
       console.error('[NJS AI] Gemini provider failed:', message);
+    }
+  }
+
+  if (env.OPENAI_API_KEY?.trim()) {
+    try {
+      return await generateOpenAIText(env, prompt, fetcher);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'OpenAI request failed';
+      failures.push(message);
+      console.error('[NJS AI] OpenAI fallback provider failed:', message);
     }
   }
 
