@@ -840,8 +840,11 @@ export async function handleAppApi(
 
     const contactLinks: Record<string, string> = {};
     if (phoneDigits.length >= 7) {
-      contactLinks.whatsapp = `https://wa.me/${phoneDigits}?text=${encodeURIComponent(message)}`;
-      contactLinks.phone = `tel:+${phoneDigits}`;
+      contactLinks.phone = `tel:${phone.trim().startsWith('+') ? '+' : ''}${phoneDigits}`;
+      if (/^\\s*(?:\\+|00)/.test(phone)) {
+        const internationalDigits = phone.trim().startsWith('00') ? phoneDigits.replace(/^00/, '') : phoneDigits;
+        contactLinks.whatsapp = `https://wa.me/${internationalDigits}?text=${encodeURIComponent(message)}`;
+      }
     }
     if (validEmail) {
       contactLinks.email = `mailto:${email}?subject=${encodeURIComponent('Business inquiry via NJS')}&body=${encodeURIComponent(message)}`;
