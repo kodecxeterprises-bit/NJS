@@ -53,7 +53,7 @@ async function getOvertureManifest(): Promise<any> {
       const contentType = response.headers.get('content-type') || '';
       if (!response.ok) throw new Error(`Overture global manifest request failed (HTTP ${response.status}). Run the global Overture refresh workflow and confirm the latest NJS deployment.`);
       if (!contentType.toLowerCase().includes('application/json')) {
-        const preview = (await response.text()).slice(0, 120).replace(/\\s+/g, ' ');
+        const preview = (await response.text()).slice(0, 120).replace(/\s+/g, ' ');
         throw new Error(`The Overture manifest returned ${contentType || 'an unknown content type'} instead of JSON: ${preview}`);
       }
       const manifest = await response.json();
@@ -97,7 +97,7 @@ async function searchOverturePlaces(query: string, location: string): Promise<Le
       const contentType = response.headers.get('content-type') || '';
       if (!response.ok) throw new Error(`Overture ${country.name} shard request failed (HTTP ${response.status}). Refresh the global Overture index.`);
       if (!contentType.toLowerCase().includes('application/json')) {
-        const preview = (await response.text()).slice(0, 120).replace(/\\s+/g, ' ');
+        const preview = (await response.text()).slice(0, 120).replace(/\s+/g, ' ');
         throw new Error(`The Overture ${country.name} shard returned ${contentType || 'an unknown content type'} instead of JSON: ${preview}`);
       }
       const index = await response.json();
@@ -112,8 +112,11 @@ async function searchOverturePlaces(query: string, location: string): Promise<Le
   const index = await overtureShardPromises.get(country.code)!;
   const terms = query.toLowerCase().split(/[^a-z0-9]+/).filter((term) => term.length > 2);
   const normalizedLocation = location.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-  const locationTerms = normalizedLocation.split(/\\s+/)
-    .filter((term) => term.length > 2 && !country.name.toLowerCase().split(/[^a-z0-9]+/).includes(term));
+  const countryLocationTokens = [country.name, ...(countryAliases[country.code] || [])]
+    .flatMap((value) => value.toLowerCase().split(/[^a-z0-9]+/))
+    .filter(Boolean);
+  const locationTerms = normalizedLocation.split(/\s+/)
+    .filter((term) => term.length > 2 && !countryLocationTokens.includes(term));
   const matches = index.records.map((place: any) => {
     const haystack = [place.name, place.category, place.address, place.city, place.region].filter(Boolean).join(' ').toLowerCase();
     const score = terms.filter((term) => haystack.includes(term)).length;
