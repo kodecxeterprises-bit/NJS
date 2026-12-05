@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Sidebar } from './Sidebar';
 import { Header } from './Header';
 import { QuickActionModal } from '../common/QuickActionModal';
+import { NJSAssistantWidget } from '../common/NJSAssistantWidget';
 
 interface AppLayoutProps {
   currentPath: string;
