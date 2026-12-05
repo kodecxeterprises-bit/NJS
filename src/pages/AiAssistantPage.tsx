@@ -327,7 +327,7 @@ export const AiAssistantPage: React.FC<AiAssistantPageProps> = ({ onNavigate, in
   const openExternalContact = (lead: LeadItem) => {
     setExternalLead(lead);
     setExternalMessage(`Hello ${lead.businessName}, I discovered your business through NJS and would like to learn more about your products or services. Could you please share your current information and how we can work together?`);
-    setExternalContactMethod(lead.phone && /^\\s*(?:\\+|00)/.test(lead.phone) ? 'whatsapp' : lead.phone ? 'phone' : lead.email ? 'email' : 'website');
+    setExternalContactMethod(lead.phone && /^\s*(?:\+|00)/.test(lead.phone) ? 'whatsapp' : lead.phone ? 'phone' : lead.email ? 'email' : 'website');
     setExternalInquiryResult(null);
     void apiFetch('/api/global-connect/inquiries').then((result) => setInquiryHistory(result.inquiries ?? [])).catch(() => {});
   };
@@ -435,7 +435,7 @@ export const AiAssistantPage: React.FC<AiAssistantPageProps> = ({ onNavigate, in
             <p className="text-xs leading-relaxed text-on-surface-variant">NJS saves your inquiry and opens a public contact channel supplied by the listing. The message is not delivered through NJS, and opening a channel does not confirm delivery.</p>
             <label className="block text-sm font-semibold text-on-surface">Your inquiry<textarea className={`${inputClass} mt-1.5 min-h-32 resize-y`} value={externalMessage} onChange={(event) => setExternalMessage(event.target.value)} maxLength={5000} /></label>
             <div className="flex flex-wrap items-end gap-3"><label className="min-w-48 flex-1 text-xs font-semibold text-on-surface-variant">Contact channel<select className={`${inputClass} mt-1`} value={externalContactMethod} onChange={(event) => setExternalContactMethod(event.target.value as typeof externalContactMethod)}>
-              {externalLead.phone && <option value="phone">Phone call</option>}{externalLead.phone && /^\\s*(?:\\+|00)/.test(externalLead.phone) && <option value="whatsapp">WhatsApp</option>}
+              {externalLead.phone && <option value="phone">Phone call</option>}{externalLead.phone && /^\s*(?:\+|00)/.test(externalLead.phone) && <option value="whatsapp">WhatsApp</option>}
               {externalLead.email && <option value="email">Email</option>}
               {externalLead.website && <option value="website">Business website</option>}
             </select></label><button className={primaryButton} disabled={busy || externalMessage.trim().length < 10} onClick={prepareExternalInquiry}>Prepare inquiry</button></div>
