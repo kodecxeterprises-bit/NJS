@@ -689,6 +689,7 @@ test("a verified successful renewal records the payment and extends the existing
         cancel_at_period_end: false, cancelled_at: null,
       });
     }
+    if (table === "payment_transactions" && method === "GET") return Response.json([]);
     if (table === "payment_transactions" && method === "POST") {
       paymentInserts.push(body);
       return Response.json({
