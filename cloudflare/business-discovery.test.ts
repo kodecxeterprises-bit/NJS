@@ -166,3 +166,38 @@ test('OpenStreetMap search identifies OSM3S open64 failures as provider infrastr
     },
   );
 });
+
+
+test('Wikidata search normalizes business-oriented entity results', async () => {
+  let requestUrl = '';
+  const { searchWikidata } = await import('./business-discovery');
+  const results = await searchWikidata(
+    'computer repair',
+    'Asaba, Delta, Nigeria',
+    async (input) => {
+      requestUrl = String(input);
+      return Response.json({
+        search: [
+          { id: 'Q12345', label: 'Example Computer Services', description: 'computer services company' },
+          { id: 'Q54321', label: 'Unrelated Person', description: 'human being' },
+          { id: 'Q12345', label: 'Example Computer Services', description: 'computer services company' },
+        ],
+      });
+    },
+  );
+
+  assert.match(requestUrl, /wikidata\.org\/w\/api\.php/);
+  assert.equal(results.length, 1);
+  assert.equal(results[0].source, 'wikidata');
+  assert.equal(results[0].sourceLabel, 'Wikidata');
+  assert.equal(results[0].businessName, 'Example Computer Services');
+  assert.equal(results[0].url, 'https://www.wikidata.org/wiki/Q12345');
+});
+
+test('Wikidata search fails gracefully on provider HTTP errors', async () => {
+  const { searchWikidata } = await import('./business-discovery');
+  await assert.rejects(
+    searchWikidata('accounting firms', 'Lagos, Nigeria', async () => new Response('busy', { status: 503 })),
+    /Wikidata search failed: HTTP 503/,
+  );
+});
