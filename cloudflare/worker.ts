@@ -22,6 +22,7 @@ import {
   effectiveSubscriptionStatus,
   getBillingSubscription,
   handlePaystackWebhook,
+  diagnosePaystack,
   initializeCheckout,
   resumeSubscription,
   schedulePlanChange,
@@ -865,6 +866,10 @@ export default {
 
       if (url.pathname === "/api/billing/webhook") {
         return await handlePaystackWebhook(request, env);
+      }
+
+      if (url.pathname === "/api/billing/diagnostics") {
+        return await diagnosePaystack(request, env);
       }
 
       if (url.pathname === "/api/billing/checkout") {
