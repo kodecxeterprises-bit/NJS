@@ -18,7 +18,7 @@ This is a **complete project archive** for the `codex/supabase-auth-migration` b
 1. Put this archive in the repository root as `NJS.zip`, then run your existing **Extract NJS Project** workflow on `codex/supabase-auth-migration`.
 2. The extraction workflow deliberately excludes `.github/`. Open the new root-level `CLOUDFLARE-DEPLOY-WORKFLOW.yml`, copy its complete contents, and replace `.github/workflows/validate-njs.yml` in GitHub with those contents. This disables the obsolete Netlify deployment and provides manual Cloudflare deployment.
 3. In Supabase Dashboard → SQL Editor, run the complete new migration:
-   `supabase/migrations/20261205000000_njs_messaging_preferences_security.sql`
+   `supabase/migrations/20261205083602_njs_messaging_preferences_security.sql`
    Run it **once**. It is additive and includes a backfill for accepted connections.
 4. In GitHub Actions, run **NJS Cloudflare Validation** and confirm it succeeds.
 5. When ready to publish, run **Deploy NJS to Cloudflare** manually.
