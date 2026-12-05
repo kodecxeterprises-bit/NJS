@@ -216,7 +216,7 @@ export async function handleAppApi(
 
   const auth = await identity(request, env);
 
-  if ('error' in auth) return auth.error;
+  if ('error' in auth) return auth.error ?? null;
 
   const { db, user } = auth;
 
@@ -886,16 +886,7 @@ export async function handleAppApi(
     try {
       const text = await ai(
         env,
-        `You are the NJS B2B business matching analyst. Rank only the supplied registered businesses against the user's requirement. Consider product/service fit, capabilities, industry, geography, target markets, and buyer/supplier intent. Use conservative relevance scores from 0 to 100; do not reward missing information. Never invent facts, contact details, certifications, or verification. Return ONLY valid JSON in this exact shape: {"matches":[{"id":"candidate id","score":0,"whyThisMatch":"brief evidence-based explanation","criteriaMatched":["evidence term"]}]}. Include only plausible matches with score >= 35, sort highest first, and return at most 20. Every id must exactly match a supplied candidate id.
-
-USER REQUIREMENT:
-${brief}
-
-REQUESTER BUSINESS CONTEXT (may be null):
-${JSON.stringify(requesterContext)}
-
-REGISTERED NJS CANDIDATES:
-${JSON.stringify(candidates)}`
+        `You are the NJS B2B business matching analyst. Rank only the supplied registered businesses against the user's requirement. Consider product/service fit, capabilities, industry, geography, target markets, and buyer/supplier intent. Use conservative relevance scores from 0 to 100; do not reward missing information. Never invent facts, contact details, certifications, or verification. Return ONLY valid JSON in this exact shape: {"matches":[{"id":"candidate id","score":0,"whyThisMatch":"brief evidence-based explanation","criteriaMatched":["evidence term"]}]}. Include only plausible matches with score >= 35, sort highest first, and return at most 20. Every id must exactly match a supplied candidate id.\n\nUSER REQUIREMENT:\n${brief}\n\nREQUESTER BUSINESS CONTEXT (may be null):\n${JSON.stringify(requesterContext)}\n\nREGISTERED NJS CANDIDATES:\n${JSON.stringify(candidates)}`
       );
 
       if (!text) {
