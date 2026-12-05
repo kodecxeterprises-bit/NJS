@@ -1,6 +1,17 @@
 name: Refresh NJS Overture Nigeria Index
 
 on:
+  push:
+    branches:
+      - codex/supabase-auth-migration
+    paths:
+      - ".github/workflows/overture-nigeria-refresh.yml"
+      - "scripts/build_overture_nigeria.py"
+      - "cloudflare/**"
+      - "src/**"
+      - "package.json"
+      - "bun.lock*"
+      - "wrangler.jsonc"
   workflow_dispatch:
   schedule:
     - cron: "20 3 1 * *"
