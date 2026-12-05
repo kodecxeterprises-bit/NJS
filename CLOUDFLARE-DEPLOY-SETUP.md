@@ -37,7 +37,7 @@ The connected NJS Supabase project has these relevant migrations applied:
 - `20261124041901_njs_app_api_tables`
 - `20261205083602_njs_messaging_preferences_security`
 
-The checked-in source file `supabase/migrations/20261205000000_njs_messaging_preferences_security.sql` contains the corrected SQL for the latter migration. The migration creates conversations automatically when connections are accepted, tightens messaging and opportunity-response RLS, and adds persistent account preferences. Existing accepted connections were backfilled. Do not apply it a second time to this project.
+The checked-in source file `supabase/migrations/20261205083602_njs_messaging_preferences_security.sql` contains the corrected SQL for the latter migration. The migration creates conversations automatically when connections are accepted, tightens messaging and opportunity-response RLS, and adds persistent account preferences. Existing accepted connections were backfilled. Do not apply it a second time to this project.
 
 ## Current intentional limitations
 
