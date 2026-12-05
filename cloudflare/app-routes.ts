@@ -841,7 +841,7 @@ export async function handleAppApi(
     const contactLinks: Record<string, string> = {};
     if (phoneDigits.length >= 7) {
       contactLinks.phone = `tel:${phone.trim().startsWith('+') ? '+' : ''}${phoneDigits}`;
-      if (/^\\s*(?:\\+|00)/.test(phone)) {
+      if (/^\s*(?:\+|00)/.test(phone)) {
         const internationalDigits = phone.trim().startsWith('00') ? phoneDigits.replace(/^00/, '') : phoneDigits;
         contactLinks.whatsapp = `https://wa.me/${internationalDigits}?text=${encodeURIComponent(message)}`;
       }
@@ -887,7 +887,7 @@ export async function handleAppApi(
     }, 201);
   }
 
-  const globalInquiryHandoff = path.match(/^\\/api\\/global-connect\\/inquiries\\/([^/]+)\\/handoff$/);
+  const globalInquiryHandoff = path.match(/^\/api\/global-connect\/inquiries\/([^/]+)\/handoff$/);
   if (globalInquiryHandoff && method === 'POST') {
     const { data, error } = await db
       .from('external_business_inquiries')
