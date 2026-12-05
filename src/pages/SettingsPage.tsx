@@ -340,7 +340,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onNavigate, initialT
             <div className="space-y-6">
               <h2 className="text-xl font-bold text-on-surface">AI Engine &amp; Intelligence Controls</h2>
               <p className="text-xs sm:text-sm text-on-surface-variant leading-relaxed">
-                NJS uses OpenAI as its primary AI provider and Gemini as a fallback. Matching preferences are saved to your account and applied to AI business matching.
+                NJS uses Gemini as its primary AI provider. OpenAI is an optional fallback used only if Gemini is unavailable. Matching preferences are saved to your account and applied to AI business matching.
               </p>
 
               <div className="space-y-4">
