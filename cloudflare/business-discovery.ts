@@ -18,6 +18,19 @@ export interface DiscoveryResult {
 
 type Fetcher = typeof fetch;
 
+interface OverpassElement {
+  type?: string;
+  id?: number;
+  lat?: number;
+  lon?: number;
+  center?: { lat?: number; lon?: number };
+  tags?: Record<string, string>;
+}
+
+interface OverpassPayload {
+  elements: OverpassElement[];
+}
+
 function safeHttpUrl(value: unknown): string | undefined {
   if (typeof value !== 'string' || !value.trim()) return undefined;
   try {
@@ -29,7 +42,7 @@ function safeHttpUrl(value: unknown): string | undefined {
 }
 
 function cleanLocation(location: string): string {
-  return location.split(',')[0]?.trim().replace(/[.*+?^${}()|[\]\\]/g, '').slice(0, 80) ?? '';
+  return location.split(',')[0]?.trim().replace(/[.*+?^${}()|[\\]\\\\]/g, '').slice(0, 80) ?? '';
 }
 
 function displayAddress(tags: Record<string, string>, center?: { lat?: number; lon?: number }): string | undefined {
@@ -45,6 +58,20 @@ function category(tags: Record<string, string>): string | undefined {
   const keys = ['shop', 'office', 'craft', 'amenity', 'healthcare', 'tourism', 'industrial', 'leisure'];
   const key = keys.find((candidate) => tags[candidate] && tags[candidate] !== 'yes');
   return key ? tags[key].replace(/_/g, ' ') : undefined;
+}
+
+function responseDetail(body: string): string {
+  const normalized = body.replace(/<[^>]*>/g, ' ').replace(/\\s+/g, ' ').trim();
+  return normalized.slice(0, 180);
+}
+
+function isOverpassPayload(value: unknown): value is OverpassPayload {
+  return Boolean(
+    value
+    && typeof value === 'object'
+    && !Array.isArray(value)
+    && Array.isArray((value as { elements?: unknown }).elements),
+  );
 }
 
 export async function searchOpenStreetMap(
@@ -78,43 +105,56 @@ out center tags 40;`;
   ];
   const requestBody = new URLSearchParams({ data: overpassQuery }).toString();
   const failures: string[] = [];
-  let payload: { elements?: Array<{
-    type?: string;
-    id?: number;
-    lat?: number;
-    lon?: number;
-    center?: { lat?: number; lon?: number };
-    tags?: Record<string, string>;
-  }> } | undefined;
+  let payload: OverpassPayload | undefined;
 
   for (const endpoint of endpoints) {
+    const host = new URL(endpoint).host;
     try {
       const response = await fetcher(endpoint, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
+          'Accept': 'application/json',
           'User-Agent': 'NJS-Global-Discovery/1.0 (business discovery)',
         },
         body: requestBody,
-        signal: AbortSignal.timeout(9_000),
+        signal: AbortSignal.timeout(8_000),
       });
 
+      const responseBody = await response.text().catch(() => '');
       if (!response.ok) {
-        const detail = await response.text().catch(() => '');
-        const message = `HTTP ${response.status}${detail ? `: ${detail.slice(0, 120)}` : ''}`;
-        failures.push(`${new URL(endpoint).host}: ${message}`);
-        // A client/query error is not likely to improve by sending the same query elsewhere.
-        if (response.status >= 400 && response.status < 500 && response.status !== 429) {
-          throw new Error(`OpenStreetMap search failed (${response.status})${detail ? `: ${detail.slice(0, 160)}` : ''}`);
-        }
+        const detail = responseDetail(responseBody);
+        failures.push(`${host}: HTTP ${response.status}${detail ? ` — ${detail}` : ''}`);
         continue;
       }
 
-      payload = await response.json() as NonNullable<typeof payload>;
+      const trimmedBody = responseBody.trim();
+      if (!trimmedBody || trimmedBody.startsWith('<?xml') || trimmedBody.startsWith('<')) {
+        const detail = responseDetail(trimmedBody);
+        failures.push(`${host}: expected JSON but received ${trimmedBody.startsWith('<') ? 'XML/HTML' : 'an empty response'}${detail ? ` — ${detail}` : ''}`);
+        continue;
+      }
+
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(trimmedBody);
+      } catch {
+        failures.push(`${host}: response was not valid JSON`);
+        continue;
+      }
+
+      if (!isOverpassPayload(parsed)) {
+        failures.push(`${host}: JSON response did not contain an elements array`);
+        continue;
+      }
+
+      payload = parsed;
       break;
     } catch (error) {
-      if (error instanceof Error && error.message.startsWith('OpenStreetMap search failed (')) throw error;
-      failures.push(`${new URL(endpoint).host}: ${error instanceof Error ? error.message : 'request failed'}`);
+      const message = error instanceof Error
+        ? (error.name === 'TimeoutError' || error.name === 'AbortError' ? 'request timed out' : error.message)
+        : 'request failed';
+      failures.push(`${host}: ${message}`);
     }
   }
 
@@ -122,7 +162,7 @@ out center tags 40;`;
     throw new Error(`OpenStreetMap search failed: all Overpass endpoints were unavailable. ${failures.join('; ')}`);
   }
 
-  const results = (payload.elements ?? []).flatMap((element) => {
+  const results = payload.elements.flatMap((element) => {
     const tags = element.tags ?? {};
     const businessName = tags.name?.trim();
     if (!businessName) return [];
