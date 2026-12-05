@@ -63,5 +63,25 @@ jobs:
             exit 1
           fi
 
+      - name: Normalize and validate Cloudflare account ID
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          account_id="$(printf '%s' "$CLOUDFLARE_ACCOUNT_ID" | tr -d '[:space:]')"
+          account_id="${account_id#\"}"
+          account_id="${account_id%\"}"
+          account_id="${account_id#\'}"
+          account_id="${account_id%\'}"
+
+          if [[ ! "$account_id" =~ ^[A-Fa-f0-9]{32}$ ]]; then
+            echo "::error::CLOUDFLARE_ACCOUNT_ID must be exactly 32 hexadecimal characters after trimming whitespace and surrounding quotes."
+            echo "Received character count after normalization: ${#account_id}"
+            exit 1
+          fi
+
+          echo "CLOUDFLARE_ACCOUNT_ID=$account_id" >> "$GITHUB_ENV"
+          echo "Cloudflare account ID format validated (32 hexadecimal characters)."
+
       - name: Deploy Worker and static assets
         run: npx --yes wrangler@4.156.0 deploy --config wrangler.jsonc
