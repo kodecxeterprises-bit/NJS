@@ -19,10 +19,10 @@ type BillingClient = SupabaseClient<BillingDatabase, "public">;
 type PlanCode = "pro_monthly" | "pro_annual" | "enterprise_monthly" | "enterprise_annual";
 
 const PLANS: Record<PlanCode, { paystackCode: string; publicPlan: "pro" | "enterprise" }> = {
-  pro_monthly: { paystackCode: "PLN_zywosdp6f0zzf7c", publicPlan: "pro" },
-  pro_annual: { paystackCode: "PLN_xezcdn9iihl5tez", publicPlan: "pro" },
-  enterprise_monthly: { paystackCode: "PLN_rvh1gflfoilesru", publicPlan: "enterprise" },
-  enterprise_annual: { paystackCode: "PLN_2w0l4q51l03918s", publicPlan: "enterprise" },
+  pro_monthly: { paystackCode: "PLN_atq5oe4rsf08nrx", publicPlan: "pro" },
+  pro_annual: { paystackCode: "PLN_ymzcntpdkjln9nr", publicPlan: "pro" },
+  enterprise_monthly: { paystackCode: "PLN_x2wm70puctdb1ra", publicPlan: "enterprise" },
+  enterprise_annual: { paystackCode: "PLN_jbtjiv77hgl38sg", publicPlan: "enterprise" },
 };
 const APPROVED_AMOUNTS: Record<PlanCode, number> = {
   pro_monthly: 1_500_000,
