@@ -6,7 +6,7 @@ interface DashboardPageProps {
 }
 
 export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
-  const { user, apiFetch } = useAuth();
+  const { user, businessProfile, apiFetch } = useAuth();
   const [searchInput, setSearchInput] = useState('');
   const [stats, setStats] = useState({
     matchesCount: 0,
@@ -52,7 +52,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
         </div>
 
         <h1 className="text-3xl sm:text-4xl lg:text-5xl font-bold text-on-surface tracking-tight mb-3">
-          Welcome to NJS
+          {businessProfile?.businessName ? `Welcome, ${businessProfile.businessName}` : 'Welcome to NJS'}
         </h1>
 
         <p className="text-base sm:text-lg text-on-surface-variant max-w-2xl mb-8">
@@ -87,6 +87,64 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
             <span className="material-symbols-outlined text-[18px]">arrow_forward</span>
           </button>
         </form>
+      </section>
+
+      {/* First actions guide */}
+      <section className="mb-10 rounded-2xl border border-outline-variant/30 bg-surface-container-lowest p-5 shadow-xs sm:p-7">
+        <div className="mb-5 flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <span className="text-xs font-bold uppercase tracking-wider text-primary">Your first steps</span>
+            <h2 className="mt-1 text-xl font-bold text-on-surface">Make your first move on NJS</h2>
+            <p className="mt-1 max-w-2xl text-sm text-on-surface-variant">A few practical actions can help you turn your business profile into real opportunities.</p>
+          </div>
+          <button type="button" onClick={() => onNavigate('how-it-works')} className="w-fit text-sm font-semibold text-primary hover:underline">Explore how NJS works</button>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="flex items-start gap-3 rounded-xl bg-surface-container-low p-4">
+            <span className="material-symbols-outlined mt-0.5 text-xl text-primary">{businessProfile?.onboardingCompleted ? 'check_circle' : 'storefront'}</span>
+            <div className="min-w-0 flex-1">
+              <h3 className="text-sm font-bold text-on-surface">Set up your business profile</h3>
+              <p className="mt-1 text-xs leading-5 text-on-surface-variant">Tell other businesses what you do, offer, and need.</p>
+              <button type="button" onClick={() => onNavigate('profile')} className="mt-2 text-xs font-semibold text-primary hover:underline">{businessProfile?.onboardingCompleted ? 'Review profile' : 'Complete profile'} →</button>
+            </div>
+            {businessProfile?.onboardingCompleted && <span className="text-[10px] font-bold uppercase text-green-600">Ready</span>}
+          </div>
+          <div className="flex items-start gap-3 rounded-xl bg-surface-container-low p-4">
+            <span className="material-symbols-outlined mt-0.5 text-xl text-primary">{stats.matchesCount > 0 ? 'check_circle' : 'travel_explore'}</span>
+            <div className="min-w-0 flex-1">
+              <h3 className="text-sm font-bold text-on-surface">Discover businesses</h3>
+              <p className="mt-1 text-xs leading-5 text-on-surface-variant">Explore potential suppliers, customers, and business partners.</p>
+              <button type="button" onClick={() => onNavigate('discover')} className="mt-2 text-xs font-semibold text-primary hover:underline">Open Discover →</button>
+            </div>
+            {stats.matchesCount > 0 && <span className="text-[10px] font-bold uppercase text-green-600">Started</span>}
+          </div>
+          <div className="flex items-start gap-3 rounded-xl bg-surface-container-low p-4">
+            <span className="material-symbols-outlined mt-0.5 text-xl text-primary">{stats.openOpportunitiesCount > 0 ? 'check_circle' : 'campaign'}</span>
+            <div className="min-w-0 flex-1">
+              <h3 className="text-sm font-bold text-on-surface">Explore opportunities</h3>
+              <p className="mt-1 text-xs leading-5 text-on-surface-variant">Browse business requests or publish an opportunity of your own.</p>
+              <button type="button" onClick={() => onNavigate('opportunities')} className="mt-2 text-xs font-semibold text-primary hover:underline">View opportunities →</button>
+            </div>
+            {stats.openOpportunitiesCount > 0 && <span className="text-[10px] font-bold uppercase text-green-600">Available</span>}
+          </div>
+          <div className="flex items-start gap-3 rounded-xl bg-surface-container-low p-4">
+            <span className="material-symbols-outlined mt-0.5 text-xl text-primary">{stats.activeConnectionsCount > 0 ? 'check_circle' : 'handshake'}</span>
+            <div className="min-w-0 flex-1">
+              <h3 className="text-sm font-bold text-on-surface">Start a business conversation</h3>
+              <p className="mt-1 text-xs leading-5 text-on-surface-variant">Connect with a relevant business and follow up through your inbox.</p>
+              <button type="button" onClick={() => onNavigate('discover')} className="mt-2 text-xs font-semibold text-primary hover:underline">Find businesses to connect with →</button>
+            </div>
+            {stats.activeConnectionsCount > 0 && <span className="text-[10px] font-bold uppercase text-green-600">Connected</span>}
+          </div>
+          <div className="flex items-start gap-3 rounded-xl bg-surface-container-low p-4 sm:col-span-2">
+            <span className="material-symbols-outlined mt-0.5 text-xl text-primary">auto_awesome</span>
+            <div className="min-w-0 flex-1">
+              <h3 className="text-sm font-bold text-on-surface">Get help from NJS AI</h3>
+              <p className="mt-1 text-xs leading-5 text-on-surface-variant">Ask questions about the platform or turn a sourcing requirement into a clear brief.</p>
+              <button type="button" onClick={() => onNavigate('ai-assistant')} className="mt-2 text-xs font-semibold text-primary hover:underline">Open NJS AI →</button>
+            </div>
+          </div>
+        </div>
       </section>
 
       {/* Metrics / Quick Status Bar */}
