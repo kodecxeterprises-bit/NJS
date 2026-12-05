@@ -42,7 +42,15 @@ function safeHttpUrl(value: unknown): string | undefined {
 }
 
 function cleanLocation(location: string): string {
-  return location.split(',')[0]?.trim().replace(/[.*+?^$(){}|[\\]\\]/g, (character) => String.fromCharCode(92) + character).slice(0, 80) ?? '';
+  return location.split(',')[0]?.trim().replaceAll('"', '').slice(0, 80) ?? '';
+}
+
+function escapeOverpassRegex(value: string): string {
+  return Array.from(value, (character) =>
+    '.*+?^$(){}|[]'.includes(character) || character === String.fromCharCode(92)
+      ? String.fromCharCode(92) + character
+      : character,
+  ).join('');
 }
 
 function displayAddress(tags: Record<string, string>, center?: { lat?: number; lon?: number }): string | undefined {
@@ -82,7 +90,7 @@ export async function searchOpenStreetMap(
   const areaName = cleanLocation(location);
   if (!areaName) return [];
 
-  const escapedArea = areaName.replace(/"/g, '');
+  const escapedArea = escapeOverpassRegex(areaName);
   const searchTerms = query.toLowerCase().split(/[^a-z0-9]+/).filter((term) => term.length > 2).slice(0, 5);
   const overpassQuery = `[out:json][timeout:18];
 area["name"~"^${escapedArea}$",i]["boundary"="administrative"]->.searchArea;
