@@ -132,6 +132,99 @@ function paystackDomain(env: BillingEnv): "test" | "live" {
   return paystackKey(env).startsWith("sk_live_") ? "live" : "test";
 }
 
+/**
+ * GET /api/billing/diagnostics
+ * Admin-only, read-only checks. Never returns credentials or customer data.
+ */
+export async function diagnosePaystack(request: Request, env: BillingEnv) {
+  if (request.method !== "GET") return json({ error: "Method not allowed." }, 405);
+  const header = request.headers.get("Authorization");
+  if (!header?.startsWith("Bearer ") || !header.slice(7).trim()) {
+    return json({ error: "Authentication required." }, 401);
+  }
+
+  let user: any;
+  try {
+    const supabase = database(env);
+    const result = await supabase.auth.getUser(header.slice(7).trim());
+    if (result.error || !result.data.user) return json({ error: "Invalid or expired session." }, 401);
+    user = result.data.user;
+  } catch {
+    return json({ error: "Authentication service is unavailable." }, 503);
+  }
+  if (user.app_metadata?.role !== "admin") {
+    return json({ error: "Administrator access required." }, 403);
+  }
+
+  let mode: "test" | "live";
+  try {
+    mode = paystackDomain(env);
+  } catch {
+    return json({
+      success: false,
+      mode: "unknown",
+      checks: {
+        apiKeyConfigured: false,
+        liveMode: false,
+        webhookSigningSecretConfigured: Boolean(env.PAYSTACK_WEBHOOK_SECRET),
+        plans: [],
+      },
+      message: "A valid Paystack secret key is not configured.",
+    }, 200);
+  }
+
+  const planEntries = Object.entries(PLANS) as [PlanCode, typeof PLANS[PlanCode]][];
+  const plans = await Promise.all(planEntries.map(async ([planCode, plan]) => {
+    try {
+      const providerPlan = await paystackRequest(env, `/plan/${encodeURIComponent(plan.paystackCode)}`);
+      const expectedInterval = planCode.endsWith("_annual") ? "annually" : "monthly";
+      const checks = {
+        found: providerPlan?.plan_code === plan.paystackCode,
+        amountMatches: Number(providerPlan?.amount) === APPROVED_AMOUNTS[planCode],
+        currencyMatches: providerPlan?.currency === "NGN",
+        intervalMatches: providerPlan?.interval === expectedInterval,
+        active: providerPlan?.is_active === true,
+      };
+      return {
+        planCode,
+        paystackPlanCode: plan.paystackCode,
+        checks,
+        success: Object.values(checks).every(Boolean),
+      };
+    } catch {
+      return {
+        planCode,
+        paystackPlanCode: plan.paystackCode,
+        success: false,
+        checks: { found: false, amountMatches: false, currencyMatches: false, intervalMatches: false, active: false },
+        error: "Could not retrieve this plan from Paystack.",
+      };
+    }
+  }));
+
+  const apiKeyConfigured = true;
+  const webhookSigningSecretConfigured = Boolean(env.PAYSTACK_WEBHOOK_SECRET?.trim());
+  const allPlansValid = plans.every((plan) => plan.success);
+  const checks = {
+    apiKeyConfigured,
+    liveMode: mode === "live",
+    webhookSigningSecretConfigured,
+    allPlansValid,
+  };
+  return json({
+    success: Object.values(checks).every(Boolean),
+    mode,
+    checks,
+    plans,
+    webhook: {
+      endpoint: "/api/billing/webhook",
+      signingSecretConfigured: webhookSigningSecretConfigured,
+      note: "Configuration presence is checked here; actual delivery must be confirmed with a signed Paystack ping.",
+    },
+  });
+}
+
+
 async function paystackRequest(env: BillingEnv, path: string, body?: unknown) {
   const response = await fetch(`https://api.paystack.co${path}`, {
     method: body === undefined ? "GET" : "POST",
