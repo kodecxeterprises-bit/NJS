@@ -293,6 +293,7 @@ export const AiAssistantPage: React.FC<AiAssistantPageProps> = ({ onNavigate, in
       }
     }
     setLeads(found);
+    void apiFetch('/api/global-connect/inquiries').then((history) => setInquiryHistory(history.inquiries ?? [])).catch(() => {});
     setLeadDiscoveryMeta({ providers: result.providers ?? {}, warnings: result.warnings ?? [] });
     const njsResults = found.filter((lead) => lead.source === 'njs');
     setSelectedLead(njsResults[0] ?? null);
