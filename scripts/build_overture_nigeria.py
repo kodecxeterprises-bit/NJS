@@ -1,9 +1,15 @@
 #!/usr/bin/env python3
-"""Build a compact Nigeria-only Overture Places index for NJS static assets."""
+"""Build country-sharded global Overture Places indexes for NJS static assets.
+
+The global Places GeoParquet is scanned once. Each country receives a compact
+JSON shard; Nigeria retains its larger legacy cap and /data/overture-ng.json
+compatibility copy. No R2 bucket or paid maps API is used.
+"""
 import json
-import os
+import re
+import shutil
 import time
-from datetime import date
+from datetime import date, datetime, timezone
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
@@ -11,11 +17,13 @@ from urllib.request import Request, urlopen
 import duckdb
 
 ROOT = Path(__file__).resolve().parents[1]
-OUTPUT = ROOT / "public" / "data" / "overture-ng.json"
-MAX_BYTES = 24 * 1024 * 1024
-MAX_RECORDS = 70000
-# Nigeria-wide bounding box: west, south, east, north.
-BBOX = (2.6, 4.2, 14.7, 13.9)
+DATA_DIR = ROOT / "public" / "data"
+SHARD_DIR = DATA_DIR / "overture"
+MANIFEST = DATA_DIR / "overture-index.json"
+LEGACY_NIGERIA = DATA_DIR / "overture-ng.json"
+MAX_BYTES = 24 * 1024 * 1024  # Stay below Cloudflare's 25 MiB per-file limit.
+MAX_RECORDS_PER_COUNTRY = 1500
+MAX_RECORDS_NIGERIA = 70000
 
 
 def _fetch_json(url: str) -> dict:
@@ -33,12 +41,9 @@ def _fetch_json(url: str) -> dict:
 def latest_release() -> str:
     catalog_url = "https://stac.overturemaps.org/catalog.json"
     last_error = None
-
-    # STAC is authoritative. Retry temporary throttling and network failures.
     for attempt in range(4):
         try:
-            catalog = _fetch_json(catalog_url)
-            release = catalog.get("latest")
+            release = _fetch_json(catalog_url).get("latest")
             if isinstance(release, str) and release:
                 print(f"Using latest Overture STAC release: {release}")
                 return release
@@ -59,12 +64,10 @@ def latest_release() -> str:
                 print(f"STAC lookup failed ({error}); retrying in {delay}s.")
                 time.sleep(delay)
 
-    # Fallback: Overture's published release calendar, mirrored on jsDelivr.
-    calendar_urls = [
+    for calendar_url in (
         "https://docs.overturemaps.org/release-calendar.json",
         "https://cdn.jsdelivr.net/gh/OvertureMaps/docs@main/static/release-calendar.json",
-    ]
-    for calendar_url in calendar_urls:
+    ):
         try:
             calendar = _fetch_json(calendar_url)
             today = date.today().isoformat()
@@ -78,36 +81,40 @@ def latest_release() -> str:
             ]
             if available:
                 selected = max(available, key=lambda item: item["date"])
-                release = selected["dataVersion"]
-                print(
-                    f"STAC unavailable ({last_error}); using latest published "
-                    f"release-calendar entry: {release} ({selected['date']})."
-                )
-                return release
+                print(f"Using release-calendar fallback: {selected['dataVersion']}")
+                return selected["dataVersion"]
         except (HTTPError, URLError, TimeoutError, OSError, ValueError) as error:
             last_error = error
             print(f"Release calendar fallback failed at {calendar_url}: {error}")
 
-    raise RuntimeError(
-        "Could not determine an Overture release from STAC or the release calendar. "
-        f"Last error: {last_error}"
-    )
+    raise RuntimeError(f"Could not determine an Overture release. Last error: {last_error}")
+
+
+def encode_payload(release: str, country: str, records: list[dict]) -> bytes:
+    payload = {
+        "source": "Overture Maps Places",
+        "release": release,
+        "country": country,
+        "generatedAt": datetime.now(timezone.utc).isoformat(),
+        "count": len(records),
+        "records": records,
+        "attribution": "Overture Maps Foundation; see https://docs.overturemaps.org/",
+    }
+    return json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
 
 
 def main() -> None:
     release = latest_release()
-    parquet = (
-        f"s3://overturemaps-us-west-2/release/{release}/"
-        "theme=places/type=place/*"
-    )
-    west, south, east, north = BBOX
+    parquet = f"s3://overturemaps-us-west-2/release/{release}/theme=places/type=place/*"
     con = duckdb.connect()
     con.execute("INSTALL httpfs")
     con.execute("LOAD httpfs")
     con.execute("SET s3_region='us-west-2'")
+    print("Scanning Overture Places once and retaining a bounded set per country...")
     rows = con.execute(
         """
         SELECT
+          addresses[1].country AS country,
           id,
           names.primary AS name,
           basic_category AS category,
@@ -116,26 +123,30 @@ def main() -> None:
           addresses[1].region AS region,
           websites[1] AS website,
           phones[1] AS phone,
-          confidence,
-          operating_status
+          confidence
         FROM read_parquet(?, hive_partitioning=true)
-        WHERE bbox.xmin BETWEEN ? AND ?
-          AND bbox.ymin BETWEEN ? AND ?
-          AND addresses[1].country = 'NG'
+        WHERE addresses[1].country IS NOT NULL
+          AND regexp_matches(addresses[1].country, '^[A-Z]{2}$')
           AND names.primary IS NOT NULL
           AND length(trim(names.primary)) > 1
           AND (operating_status IS NULL OR operating_status <> 'permanently_closed')
-        ORDER BY confidence DESC NULLS LAST
-        LIMIT {MAX_RECORDS}
-        """.replace("LIMIT {MAX_RECORDS}", f"LIMIT {MAX_RECORDS}"),
-        [parquet, west, east, south, north],
+        QUALIFY row_number() OVER (
+          PARTITION BY addresses[1].country
+          ORDER BY confidence DESC NULLS LAST, id
+        ) <= CASE WHEN addresses[1].country = 'NG'
+                  THEN ? ELSE ? END
+        ORDER BY country, confidence DESC NULLS LAST
+        """,
+        [parquet, MAX_RECORDS_NIGERIA, MAX_RECORDS_PER_COUNTRY],
     ).fetchall()
     con.close()
 
-    records = []
+    grouped: dict[str, list[dict]] = {}
     for row in rows:
-        place_id, name, category, address, locality, region, website, phone, confidence, operating_status = row
-        records.append({
+        country, place_id, name, category, address, locality, region, website, phone, confidence = row
+        if not isinstance(country, str) or not re.fullmatch(r"[A-Z]{2}", country):
+            continue
+        grouped.setdefault(country, []).append({
             "id": str(place_id),
             "name": str(name).strip(),
             "category": str(category).strip() if category else None,
@@ -147,27 +158,53 @@ def main() -> None:
             "confidence": float(confidence) if confidence is not None else None,
         })
 
-    OUTPUT.parent.mkdir(parents=True, exist_ok=True)
-    payload = {
+    if "NG" not in grouped:
+        raise RuntimeError("The global Overture query returned no Nigeria records; refusing to replace the working index.")
+
+    SHARD_DIR.mkdir(parents=True, exist_ok=True)
+    for old_shard in SHARD_DIR.glob("*.json"):
+        old_shard.unlink()
+
+    generated_at = datetime.now(timezone.utc).isoformat()
+    countries = []
+    total_records = 0
+    total_bytes = 0
+    for country in sorted(grouped):
+        records = grouped[country]
+        encoded = encode_payload(release, country, records)
+        if len(encoded) > MAX_BYTES:
+            raise RuntimeError(
+                f"{country} shard is {len(encoded) / 1024 / 1024:.1f} MiB; "
+                "refusing to publish a file above the 24 MiB safety cap."
+            )
+        shard_path = SHARD_DIR / f"{country}.json"
+        shard_path.write_bytes(encoded)
+        if country == "NG":
+            LEGACY_NIGERIA.write_bytes(encoded)
+        countries.append({
+            "code": country,
+            "count": len(records),
+            "file": f"overture/{country}.json",
+            "bytes": len(encoded),
+        })
+        total_records += len(records)
+        total_bytes += len(encoded)
+        print(f"Created {shard_path.relative_to(ROOT)}: {len(records)} records, {len(encoded) / 1024:.1f} KiB")
+
+    manifest = {
         "source": "Overture Maps Places",
         "release": release,
-        "country": "NG",
-        "generatedAt": __import__("datetime").datetime.now(
-            __import__("datetime").timezone.utc
-        ).isoformat(),
-        "count": len(records),
-        "records": records,
+        "generatedAt": generated_at,
+        "countryCount": len(countries),
+        "totalRecords": total_records,
+        "countries": countries,
         "attribution": "Overture Maps Foundation; see https://docs.overturemaps.org/",
     }
-    encoded = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-    if len(encoded) > MAX_BYTES:
-        raise RuntimeError(
-            f"Nigeria index is {len(encoded) / 1024 / 1024:.1f} MiB; "
-            "refusing to create a static asset above the 24 MiB safety cap."
-        )
-    OUTPUT.write_bytes(encoded)
-    print(f"Created {OUTPUT} with {len(records)} places from Overture {release} "
-          f"({len(encoded) / 1024 / 1024:.2f} MiB).")
+    MANIFEST.write_text(json.dumps(manifest, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    print(
+        f"Created global manifest for {len(countries)} countries and {total_records} places "
+        f"({total_bytes / 1024 / 1024:.1f} MiB of country shards)."
+    )
 
 
 if __name__ == "__main__":
