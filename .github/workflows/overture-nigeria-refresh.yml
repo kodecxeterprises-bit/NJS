@@ -1,17 +1,6 @@
 name: Refresh NJS Global Overture Index
 
 on:
-  push:
-    branches:
-      - codex/supabase-auth-migration
-    paths:
-      - ".github/workflows/overture-nigeria-refresh.yml"
-      - "scripts/build_overture_nigeria.py"
-      - "cloudflare/**"
-      - "src/**"
-      - "package.json"
-      - "bun.lock*"
-      - "wrangler.jsonc"
   workflow_dispatch:
   schedule:
     - cron: "20 3 1 * *"
@@ -19,18 +8,11 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: njs-cloudflare-production
-  cancel-in-progress: false
-
 jobs:
-  refresh-and-deploy:
-    name: Build global country shards and deploy static assets
+  build-index:
+    name: Build spatially filtered country shards
     runs-on: ubuntu-latest
-    timeout-minutes: 45
-    env:
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    timeout-minutes: 35
     steps:
       - name: Check out NJS
         uses: actions/checkout@v4
@@ -45,8 +27,42 @@ jobs:
       - name: Install DuckDB
         run: python -m pip install --disable-pip-version-check duckdb==1.4.3
 
-      - name: Build global Overture Places country shards
-        run: python scripts/build_overture_nigeria.py
+      - name: Build country shards with spatial filtering
+        run: python -u scripts/build_overture_nigeria.py
+
+      - name: Upload generated Overture data
+        uses: actions/upload-artifact@v4
+        with:
+          name: njs-overture-country-shards
+          path: |
+            public/data/overture-index.json
+            public/data/overture-ng.json
+            public/data/overture/*.json
+          if-no-files-found: error
+          retention-days: 2
+
+  deploy:
+    name: Validate and deploy refreshed NJS assets
+    needs: build-index
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    concurrency:
+      group: njs-cloudflare-production
+      cancel-in-progress: false
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - name: Check out NJS
+        uses: actions/checkout@v4
+        with:
+          ref: codex/supabase-auth-migration
+
+      - name: Download generated Overture data
+        uses: actions/download-artifact@v4
+        with:
+          name: njs-overture-country-shards
+          path: public/data
 
       - name: Set up Bun
         uses: oven-sh/setup-bun@v2
@@ -61,48 +77,55 @@ jobs:
           bun run lint
           bun run test
 
-      - name: Build frontend with the refreshed static index
+      - name: Build frontend with refreshed country shards
         run: bun run build
         env:
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
           VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
 
-      - name: Check deployment credentials
+      - name: Check deployment credentials and generated assets
         run: |
+          set -euo pipefail
           test -n "$CLOUDFLARE_API_TOKEN" || { echo "Missing CLOUDFLARE_API_TOKEN"; exit 1; }
           test -n "$CLOUDFLARE_ACCOUNT_ID" || { echo "Missing CLOUDFLARE_ACCOUNT_ID"; exit 1; }
           test -s dist/data/overture-index.json
           test -s dist/data/overture-ng.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          manifest = json.loads(Path("dist/data/overture-index.json").read_text())
+          countries = manifest.get("countries")
+          if not isinstance(countries, list) or not countries:
+              raise SystemExit("Global Overture manifest has no country shards.")
+          if not any(item.get("code") == "NG" for item in countries):
+              raise SystemExit("Nigeria shard is missing.")
+          for item in countries:
+              shard = Path("dist/data") / item["file"]
+              if not shard.is_file() or shard.stat().st_size > 24 * 1024 * 1024:
+                  raise SystemExit(f"Missing or oversized shard: {shard}")
+          print(f"Validated {len(countries)} country shards / {manifest.get('totalRecords')} records.")
+          PY
 
       - name: Deploy refreshed NJS assets and Worker
         run: npx --yes wrangler@4.156.0 deploy --config wrangler.jsonc
 
-      - name: Verify deployed Overture index is publicly served as JSON
+      - name: Verify deployed global manifest
         run: |
           python - <<'PY'
           import json
           import urllib.request
-
           url = "https://njs.chijiokeigbo1w.workers.dev/data/overture-index.json"
-          request = urllib.request.Request(
-              url,
-              headers={"Accept": "application/json", "Cache-Control": "no-cache"},
-          )
+          request = urllib.request.Request(url, headers={
+              "Accept": "application/json",
+              "Cache-Control": "no-cache",
+          })
           with urllib.request.urlopen(request, timeout=60) as response:
               content_type = response.headers.get("Content-Type", "")
               if "application/json" not in content_type.lower():
                   preview = response.read(160).decode("utf-8", errors="replace")
-                  raise SystemExit(
-                      f"Expected JSON at {url}, received {content_type!r}: {preview}"
-                  )
+                  raise SystemExit(f"Expected JSON, received {content_type!r}: {preview}")
               data = json.load(response)
-
-          if not isinstance(data.get("countries"), list) or not data["countries"]:
-              raise SystemExit("Deployed Overture manifest has no country shards.")
-          if not any(item.get("code") == "NG" for item in data["countries"]):
-              raise SystemExit("Nigeria shard is missing from the global manifest.")
-          print(
-              f"Verified global Overture manifest: release={data.get('release')}, "
-              f"countries={len(data['countries'])}, records={data.get('totalRecords')}"
-          )
+          if not any(item.get("code") == "NG" for item in data.get("countries", [])):
+              raise SystemExit("Deployed manifest does not include Nigeria.")
+          print(f"Verified release {data.get('release')} with {data.get('countryCount')} countries.")
           PY
