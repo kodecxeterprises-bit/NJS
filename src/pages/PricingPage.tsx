@@ -16,6 +16,8 @@ interface BillingSubscription {
   currency: string;
   currentPeriodEnd: string | null;
   cancelAtPeriodEnd: boolean;
+  isLaunchPromo?: boolean;
+  launchPromoSlot?: number | null;
   scheduledChange?: { id: string; planCode: string; plan: 'pro' | 'enterprise' | 'free'; billingInterval: 'monthly' | 'annually'; effectiveAt: string } | null;
 }
 
@@ -164,7 +166,7 @@ export const PricingPage: React.FC<PricingPageProps> = ({ onNavigate }) => {
             <span className="rounded-xl bg-primary/10 p-2.5 text-primary"><CreditCard size={20} /></span>
             <div>
               <p className="font-bold">You're currently on {currentPlanLabel}</p>
-              <p className="mt-1 text-sm text-on-surface-variant">{subscription?.status === 'non_renewing' || subscription?.cancelAtPeriodEnd ? 'Your plan is set to end' : 'Your subscription is active'}{subscription?.currentPeriodEnd ? ` on ${new Date(subscription.currentPeriodEnd).toLocaleDateString()}` : ''}. Manage your billing in account settings.</p>
+              <p className="mt-1 text-sm text-on-surface-variant">{subscription?.isLaunchPromo ? `Your first-50 launch reward is active${subscription.currentPeriodEnd ? ` until ${new Date(subscription.currentPeriodEnd).toLocaleDateString()}` : ''}. It will not renew automatically.` : `${subscription?.status === 'non_renewing' || subscription?.cancelAtPeriodEnd ? 'Your plan is set to end' : 'Your subscription is active'}${subscription?.currentPeriodEnd ? ` on ${new Date(subscription.currentPeriodEnd).toLocaleDateString()}` : ''}. Manage your billing in account settings.`}</p>
             </div>
           </div>
           <div className="flex flex-col gap-2 sm:items-end">
