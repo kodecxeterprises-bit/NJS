@@ -183,7 +183,7 @@ export async function diagnosePaystack(request: Request, env: BillingEnv) {
         amountMatches: Number(providerPlan?.amount) === APPROVED_AMOUNTS[planCode],
         currencyMatches: providerPlan?.currency === "NGN",
         intervalMatches: providerPlan?.interval === expectedInterval,
-        active: providerPlan?.is_active === true,
+        active: providerPlan?.is_deleted === false && providerPlan?.is_archived === false,
       };
       return {
         planCode,
