@@ -546,3 +546,205 @@ test("processes a signed successful payment webhook and activates the matching N
   assert.equal(eventUpdates.length, 1);
   assert.equal(eventUpdates[0].processed, true);
 });
+
+
+test("a duplicate successful charge delivery is acknowledged without reprocessing payment or subscription", async () => {
+  let paymentReads = 0;
+  let paystackVerificationCalls = 0;
+  fetchImplementation = async (input, init) => {
+    const url = new URL(input instanceof Request ? input.url : String(input));
+    const method = init?.method ?? (input instanceof Request ? input.method : "GET");
+    if (url.pathname === "/rest/v1/paystack_webhook_events" && method === "POST") {
+      return new Response(JSON.stringify({ code: "23505", message: "duplicate event" }), { status: 409 });
+    }
+    if (url.pathname === "/rest/v1/paystack_webhook_events" && method === "GET") {
+      return Response.json({ id: "event-already-processed", processed: true });
+    }
+    if (url.hostname === "api.paystack.co") paystackVerificationCalls++;
+    if (url.pathname === "/rest/v1/payment_transactions") paymentReads++;
+    throw new Error(`Duplicate event must not be reprocessed: ${method} ${url.pathname}`);
+  };
+
+  const secret = "whsec_duplicate_test";
+  const body = JSON.stringify({
+    event: "charge.success",
+    data: { id: 12345, reference: "njs-duplicate-success-1", amount: 1_500_000, currency: "NGN" },
+  });
+  const timestamp = Math.floor(Date.now() / 1000);
+  const signature = await hmacSha512Hex(secret, `${timestamp}.${body}`);
+  const response = await handlePaystackWebhook(new Request("https://njs.test/api/billing/webhook", {
+    method: "POST",
+    headers: { "paystack-signature": `t=${timestamp},v1=duplicate-key:${signature}` },
+    body,
+  }), {
+    SUPABASE_URL: "https://unit.supabase.co",
+    SUPABASE_SECRET_KEY: "unit-service-secret",
+    PAYSTACK_SECRET_KEY: "sk_test_unit",
+    PAYSTACK_WEBHOOK_SECRET: secret,
+  });
+
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { success: true, duplicate: true });
+  assert.equal(paystackVerificationCalls, 0);
+  assert.equal(paymentReads, 0);
+});
+
+test("a verified failed payment marks its pending transaction and subscription failed without activation", async () => {
+  const paymentUpdates: Record<string, unknown>[] = [];
+  const subscriptionUpdates: Record<string, unknown>[] = [];
+  const eventUpdates: Record<string, unknown>[] = [];
+  fetchImplementation = async (input, init) => {
+    const url = new URL(input instanceof Request ? input.url : String(input));
+    const method = init?.method ?? (input instanceof Request ? input.method : "GET");
+    const body = typeof init?.body === "string" ? JSON.parse(init.body) : null;
+    if (url.pathname === "/rest/v1/paystack_webhook_events" && method === "POST") return new Response(null, { status: 201 });
+    if (url.pathname === "/rest/v1/paystack_webhook_events" && method === "PATCH") {
+      eventUpdates.push(body);
+      return new Response(null, { status: 204 });
+    }
+    if (url.pathname === "/rest/v1/payment_transactions" && method === "GET") {
+      return Response.json({
+        id: "payment-failed-1", subscription_id: "subscription-failed-1",
+        plan_code: "pro_monthly", amount_kobo: 1_500_000, currency: "NGN", status: "pending",
+      });
+    }
+    if (url.pathname === "/rest/v1/payment_transactions" && method === "PATCH") {
+      assert.equal(url.searchParams.get("status"), "eq.pending");
+      paymentUpdates.push(body);
+      return Response.json({ id: "payment-failed-1" });
+    }
+    if (url.pathname === "/rest/v1/subscriptions" && method === "GET") {
+      return Response.json({ status: "pending" });
+    }
+    if (url.pathname === "/rest/v1/subscriptions" && method === "PATCH") {
+      subscriptionUpdates.push(body);
+      return new Response(null, { status: 204 });
+    }
+    throw new Error(`Unexpected failed-payment request: ${method} ${url.pathname}`);
+  };
+
+  const secret = "sk_test_failed_payment";
+  const body = JSON.stringify({
+    event: "charge.failed",
+    data: { reference: "njs-failed-payment-1", amount: 1_500_000, currency: "NGN" },
+  });
+  const response = await handlePaystackWebhook(new Request("https://njs.test/api/billing/webhook", {
+    method: "POST",
+    headers: { "x-paystack-signature": await hmacSha512Hex(secret, body) },
+    body,
+  }), {
+    SUPABASE_URL: "https://unit.supabase.co",
+    SUPABASE_SECRET_KEY: "unit-service-secret",
+    PAYSTACK_SECRET_KEY: secret,
+  });
+
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { success: true });
+  assert.equal(paymentUpdates.length, 1);
+  assert.equal(paymentUpdates[0].status, "failed");
+  assert.equal(subscriptionUpdates.length, 1);
+  assert.equal(subscriptionUpdates[0].status, "failed");
+  assert.equal(eventUpdates.length, 1);
+  assert.equal(eventUpdates[0].processed, true);
+});
+
+test("a verified successful renewal records the payment and extends the existing subscription", async () => {
+  const reference = "njs-renewal-payment-1";
+  const paidAt = "2026-12-05T12:00:00.000Z";
+  const nextPaymentDate = "2027-01-05T12:00:00.000Z";
+  const paymentInserts: Record<string, unknown>[] = [];
+  const paymentUpdates: Record<string, unknown>[] = [];
+  const subscriptionUpdates: Record<string, unknown>[] = [];
+  const eventUpdates: Record<string, unknown>[] = [];
+
+  fetchImplementation = async (input, init) => {
+    const url = new URL(input instanceof Request ? input.url : String(input));
+    const method = init?.method ?? (input instanceof Request ? input.method : "GET");
+    const body = typeof init?.body === "string" ? JSON.parse(init.body) : null;
+
+    if (url.hostname === "api.paystack.co" && url.pathname === `/transaction/verify/${reference}`) {
+      return Response.json({ status: true, data: {
+        id: 987655, reference, status: "success", domain: "test",
+        amount: 1_500_000, requested_amount: 1_500_000, fees: 0,
+        currency: "NGN", paid_at: paidAt,
+      } });
+    }
+    if (!url.pathname.startsWith("/rest/v1/")) throw new Error(`Unexpected renewal request: ${method} ${url.pathname}`);
+    const table = url.pathname.split("/").pop();
+    if (table === "paystack_webhook_events" && method === "POST") return new Response(null, { status: 201 });
+    if (table === "paystack_webhook_events" && method === "PATCH") {
+      eventUpdates.push(body);
+      return new Response(null, { status: 204 });
+    }
+    if (table === "subscriptions" && method === "GET") {
+      const select = url.searchParams.get("select") ?? "";
+      if (select.includes("user_id")) {
+        return Response.json({
+          id: "subscription-renewal-1", user_id: "user-renewal-1",
+          plan_code: "pro_monthly", amount_kobo: 1_500_000, currency: "NGN", status: "active",
+        });
+      }
+      return Response.json({
+        status: "active", current_period_end: "2026-12-05T11:59:59.000Z",
+        cancel_at_period_end: false, cancelled_at: null,
+      });
+    }
+    if (table === "payment_transactions" && method === "POST") {
+      paymentInserts.push(body);
+      return Response.json({
+        id: "payment-renewal-1", user_id: "user-renewal-1", subscription_id: "subscription-renewal-1",
+        plan_code: "pro_monthly", reference, amount_kobo: 1_500_000, currency: "NGN", status: "pending",
+      }, { status: 201 });
+    }
+    if (table === "payment_transactions" && method === "PATCH") {
+      paymentUpdates.push(body);
+      return new Response(null, { status: 204 });
+    }
+    if (table === "billing_plans" && method === "GET") {
+      return Response.json({ amount_kobo: 1_500_000, currency: "NGN", billing_interval: "monthly" });
+    }
+    if (table === "scheduled_plan_changes" && method === "GET") return Response.json([]);
+    if (table === "subscriptions" && method === "PATCH") {
+      subscriptionUpdates.push(body);
+      return new Response(null, { status: 204 });
+    }
+    throw new Error(`Unexpected renewal database request: ${method} ${table}`);
+  };
+
+  const webhookSecret = "whsec_renewal_test";
+  const body = JSON.stringify({
+    event: "invoice.payment_success",
+    data: {
+      id: 778899, reference, amount: 1_500_000, currency: "NGN",
+      customer: { customer_code: "CUS_renewal_1" },
+      subscription: { subscription_code: "SUB_renewal_1", next_payment_date: nextPaymentDate },
+    },
+  });
+  const timestamp = Math.floor(Date.now() / 1000);
+  const signature = await hmacSha512Hex(webhookSecret, `${timestamp}.${body}`);
+  const response = await handlePaystackWebhook(new Request("https://njs.test/api/billing/webhook", {
+    method: "POST",
+    headers: { "paystack-signature": `t=${timestamp},v1=renewal-key:${signature}` },
+    body,
+  }), {
+    SUPABASE_URL: "https://unit.supabase.co",
+    SUPABASE_SECRET_KEY: "unit-service-secret",
+    PAYSTACK_SECRET_KEY: "sk_test_unit",
+    PAYSTACK_WEBHOOK_SECRET: webhookSecret,
+  });
+
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { success: true });
+  assert.equal(paymentInserts.length, 1);
+  assert.equal(paymentInserts[0].reference, reference);
+  assert.equal(paymentInserts[0].subscription_id, "subscription-renewal-1");
+  assert.equal(paymentInserts[0].status, "pending");
+  assert.equal(paymentUpdates.length, 1);
+  assert.equal(paymentUpdates[0].status, "success");
+  assert.equal(subscriptionUpdates.length, 1);
+  assert.equal(subscriptionUpdates[0].status, "active");
+  assert.equal(subscriptionUpdates[0].current_period_start, paidAt);
+  assert.equal(subscriptionUpdates[0].current_period_end, nextPaymentDate);
+  assert.equal(eventUpdates.length, 1);
+  assert.equal(eventUpdates[0].processed, true);
+});
