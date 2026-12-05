@@ -150,7 +150,7 @@ out center tags 40;`;
       if (!trimmedBody || trimmedBody.startsWith('<?xml') || trimmedBody.startsWith('<')) {
         const providerFailure = classifyProviderResponse(trimmedBody);
         const detail = providerFailure ?? responseDetail(trimmedBody);
-        failures.push(\`\${host}: \${providerFailure ? 'provider-side failure' : \`expected JSON but received \${trimmedBody.startsWith('<') ? 'XML/HTML' : 'an empty response'}\`}\${detail ? \` — \${detail}\` : ''}\`);
+        failures.push(host + ': ' + (providerFailure ? 'provider-side failure' : 'expected JSON but received ' + (trimmedBody.startsWith('<') ? 'XML/HTML' : 'an empty response')) + (detail ? ' — ' + detail : ''));
         continue;
       }
 
