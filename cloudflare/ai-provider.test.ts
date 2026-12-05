@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { generateAIText } from './ai-provider';
 
-const geminiUrl = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent';
+const geminiUrl = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent';
 const openAIUrl = 'https://api.openai.com/v1/responses';
 
 test('Gemini is the primary provider when both providers are configured', async () => {
