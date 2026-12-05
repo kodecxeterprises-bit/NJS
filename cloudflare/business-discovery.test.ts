@@ -146,3 +146,23 @@ test('OpenStreetMap provider failures are described after all fallback endpoints
     },
   );
 });
+
+test('OpenStreetMap search identifies OSM3S open64 failures as provider infrastructure errors', async () => {
+  await assert.rejects(
+    searchOpenStreetMap('shops', 'Asaba', async (input) => {
+      const url = String(input);
+      if (url.includes('overpass-api.de')) return new Response('origin unavailable', { status: 521 });
+      return new Response(
+        '<?xml version="1.0"?><osm3s><remark>runtime error: open64: 2 No such file or directory /</remark></osm3s>',
+        { status: 200, headers: { 'Content-Type': 'application/xml' } },
+      );
+    }),
+    (error: unknown) => {
+      assert.ok(error instanceof Error);
+      assert.match(error.message, /all Overpass endpoints were unavailable/);
+      assert.match(error.message, /provider-side failure/);
+      assert.match(error.message, /Overpass backend data-file error \\(open64\\)/);
+      return true;
+    },
+  );
+});
