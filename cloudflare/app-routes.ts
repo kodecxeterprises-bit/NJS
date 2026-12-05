@@ -1,7 +1,7 @@
 
 import { createClient } from '@supabase/supabase-js';
 import { generateAIText } from './ai-provider';
-import { searchOpenStreetMap } from './business-discovery';
+import { searchOpenStreetMap, searchWikidata } from './business-discovery';
 
 type Env = {
   SUPABASE_URL: string;
@@ -669,16 +669,18 @@ export async function handleAppApi(
     const requestedScope = String(body!.source ?? 'all');
     // Keep older clients working: the previous "web" source selector now uses OpenStreetMap.
     const scope = requestedScope === 'web' || requestedScope === 'google_maps' ? 'openstreetmap' : requestedScope;
-    const allowedScopes = ['all', 'njs', 'openstreetmap'];
+    const allowedScopes = ['all', 'njs', 'openstreetmap', 'wikidata'];
 
     if (!query) return reply({ error: 'Describe the leads you need' }, 400);
     if (!allowedScopes.includes(scope)) return reply({ error: 'Choose a supported discovery source' }, 400);
 
     const includeNjs = scope === 'all' || scope === 'njs';
     const includeOsm = scope === 'all' || scope === 'openstreetmap';
+    const includeWikidata = scope === 'all' || scope === 'wikidata';
     const providers = {
       njs: { configured: true, searched: false, count: 0 },
       openstreetmap: { configured: true, searched: false, count: 0 },
+      wikidata: { configured: true, searched: false, count: 0 },
     };
     const warnings: string[] = [];
     const searches: Promise<any[]>[] = [];
@@ -716,6 +718,14 @@ export async function handleAppApi(
       }));
     }
 
+    if (includeWikidata) {
+      searches.push(searchWikidata(query, location).then((results) => {
+        providers.wikidata.searched = true;
+        providers.wikidata.count = results.length;
+        return results;
+      }));
+    }
+
     const settled = await Promise.allSettled(searches);
     const collected: any[] = [];
     for (const result of settled) {
@@ -737,7 +747,7 @@ export async function handleAppApi(
 
     return reply({
       leads, total: leads.length, sourceScope: scope, providers, warnings,
-      attribution: includeOsm ? '© OpenStreetMap contributors' : undefined,
+      attribution: [includeOsm ? '© OpenStreetMap contributors' : '', includeWikidata ? 'Wikidata data; see https://www.wikidata.org/wiki/Wikidata:Licensing' : ''].filter(Boolean),
     });
   }
 
