@@ -21,7 +21,7 @@ interface LeadItem {
   industry?: string;
   city?: string;
   country?: string;
-  source: 'njs' | 'openstreetmap' | 'wikidata';
+  source: 'njs' | 'openstreetmap' | 'wikidata' | 'overture';
   sourceLabel?: string;
   address?: string;
   phone?: string;
@@ -31,6 +31,49 @@ interface LeadItem {
   rating?: number;
   reviewCount?: number;
   isVerified?: boolean;
+}
+
+let overtureNigeriaIndexPromise: Promise<any> | null = null;
+
+async function searchOvertureNigeria(query: string, location: string): Promise<LeadItem[]> {
+  if (!/nigeria|delta|lagos|abuja|asaba|onitsha|benin|enugu|port harcourt|owerri|uyo|calabar|jos|kaduna|kano|ibadan|abeokuta|ilorin|maiduguri|sokoto|makurdi/i.test(location)) {
+    return [];
+  }
+  if (!overtureNigeriaIndexPromise) {
+    overtureNigeriaIndexPromise = fetch('/data/overture-ng.json')
+      .then((response) => {
+        if (!response.ok) throw new Error('Nigeria places index is not deployed yet. Run the Overture Nigeria refresh workflow.');
+        return response.json();
+      })
+      .catch((error) => {
+        overtureNigeriaIndexPromise = null;
+        throw error;
+      });
+  }
+  const index = await overtureNigeriaIndexPromise;
+  const terms = query.toLowerCase().split(/[^a-z0-9]+/).filter((term) => term.length > 2);
+  const locationTerms = location.toLowerCase().split(/[^a-z0-9]+/).filter((term) => term.length > 2 && term !== 'nigeria');
+  const matches = (index.records ?? []).map((place: any) => {
+    const haystack = [place.name, place.category, place.address].filter(Boolean).join(' ').toLowerCase();
+    const score = terms.filter((term) => haystack.includes(term)).length;
+    const locationMatch = !locationTerms.length || locationTerms.some((term) => haystack.includes(term));
+    return { place, score, locationMatch };
+  }).filter((item: any) => item.score > 0 && item.locationMatch)
+    .sort((a: any, b: any) => b.score - a.score || (b.place.confidence ?? 0) - (a.place.confidence ?? 0))
+    .slice(0, 30);
+  return matches.map(({ place }: any) => ({
+    id: 'overture:' + place.id,
+    businessName: place.name,
+    industry: place.category || undefined,
+    country: 'Nigeria',
+    address: place.address || undefined,
+    website: place.website || undefined,
+    phone: place.phone || undefined,
+    source: 'overture' as const,
+    sourceLabel: 'Overture Maps',
+    url: 'https://explore.overturemaps.org/',
+    snippet: 'Public places dataset · verify current business details independently.',
+  }));
 }
 
 const tools: { id: ToolId; label: string; description: string; icon: string }[] = [
@@ -58,7 +101,7 @@ export const AiAssistantPage: React.FC<AiAssistantPageProps> = ({ onNavigate, in
   const [leadQuery, setLeadQuery] = useState('');
   const [leadIndustry, setLeadIndustry] = useState('');
   const [leadLocation, setLeadLocation] = useState('');
-  const [leadSource, setLeadSource] = useState<'all' | 'njs' | 'openstreetmap' | 'wikidata'>('all');
+  const [leadSource, setLeadSource] = useState<'all' | 'njs' | 'openstreetmap' | 'wikidata' | 'overture'>('all');
   const [leadDiscoveryMeta, setLeadDiscoveryMeta] = useState<any>(null);
   const [leads, setLeads] = useState<LeadItem[]>([]);
   const [selectedLead, setSelectedLead] = useState<LeadItem | null>(null);
@@ -155,6 +198,27 @@ export const AiAssistantPage: React.FC<AiAssistantPageProps> = ({ onNavigate, in
       reviewCount: lead.reviewCount,
       isVerified: lead.isVerified,
     }));
+    if (leadSource === 'all' || leadSource === 'overture') {
+      try {
+        const overture = await searchOvertureNigeria(
+          [leadQuery, leadIndustry].filter(Boolean).join(' '),
+          leadLocation,
+        );
+        const existing = new Set(found.map((lead) => lead.businessName.toLowerCase().replace(/[^a-z0-9]/g, '')));
+        found.push(...overture.filter((lead) => {
+          const key = lead.businessName.toLowerCase().replace(/[^a-z0-9]/g, '');
+          if (!key || existing.has(key)) return false;
+          existing.add(key);
+          return true;
+        }));
+        result.providers = {
+          ...(result.providers ?? {}),
+          overture: { configured: true, searched: true, count: overture.length },
+        };
+      } catch (error: any) {
+        result.warnings = [...(result.warnings ?? []), error?.message || 'Overture Nigeria search failed.'];
+      }
+    }
     setLeads(found);
     setLeadDiscoveryMeta({ providers: result.providers ?? {}, warnings: result.warnings ?? [] });
     const njsResults = found.filter((lead) => lead.source === 'njs');
@@ -241,10 +305,10 @@ export const AiAssistantPage: React.FC<AiAssistantPageProps> = ({ onNavigate, in
             <div className="md:col-span-2 xl:col-span-4"><label className="mb-1.5 block text-sm font-semibold text-on-surface">What kind of business are you looking for?</label><input className={inputClass} value={leadQuery} onChange={(e) => setLeadQuery(e.target.value)} placeholder="e.g. wholesale food packaging suppliers"/></div>
             <div><label className="mb-1.5 block text-xs font-semibold text-on-surface-variant">Industry</label><input className={inputClass} value={leadIndustry} onChange={(e) => setLeadIndustry(e.target.value)} placeholder="Packaging"/></div>
             <div><label className="mb-1.5 block text-xs font-semibold text-on-surface-variant">Location</label><input className={inputClass} value={leadLocation} onChange={(e) => setLeadLocation(e.target.value)} placeholder="Lagos, Nigeria"/></div>
-            <div><label className="mb-1.5 block text-xs font-semibold text-on-surface-variant">Discovery sources</label><select className={inputClass} value={leadSource} onChange={(e) => setLeadSource(e.target.value as typeof leadSource)}><option value="all">All sources</option><option value="njs">NJS Community only</option><option value="openstreetmap">OpenStreetMap only</option><option value="wikidata">Wikidata only</option></select></div>
+            <div><label className="mb-1.5 block text-xs font-semibold text-on-surface-variant">Discovery sources</label><select className={inputClass} value={leadSource} onChange={(e) => setLeadSource(e.target.value as typeof leadSource)}><option value="all">All sources</option><option value="njs">NJS Community only</option><option value="openstreetmap">OpenStreetMap only</option><option value="wikidata">Wikidata only</option><option value="overture">Overture Maps only (Nigeria)</option></select></div>
             <div className="flex items-end"><button className={`${primaryButton} w-full`} disabled={busy || (!leadQuery.trim() && !leadIndustry.trim())} onClick={discoverLeads}><span className="material-symbols-outlined">travel_explore</span> Search businesses</button></div>
           </div>
-          <div className="rounded-xl border border-outline-variant/30 bg-surface-container-low p-3 text-xs leading-relaxed text-on-surface-variant">NJS searches its registered businesses, OpenStreetMap, and Wikidata. Every listing is labelled by its source. External listings are not NJS members or NJS-verified businesses. OpenStreetMap coverage depends on community mapping; Wikidata is a supplementary knowledge base and may have sparse or outdated business details.</div>
+          <div className="rounded-xl border border-outline-variant/30 bg-surface-container-low p-3 text-xs leading-relaxed text-on-surface-variant">NJS searches its registered businesses, OpenStreetMap, Wikidata, and the Overture Maps Places dataset for Nigeria. Every listing is labelled by its source. External listings are not NJS members or NJS-verified businesses. Overture is a public places dataset; records can be incomplete, duplicated, or outdated and should be independently verified. Nigeria is the first supported Overture region.</div>
           {leadDiscoveryMeta?.warnings?.length > 0 && <div className="rounded-xl border border-outline-variant/40 bg-surface-container-low p-3 text-xs leading-relaxed text-on-surface-variant"><strong>Some sources need attention:</strong><ul className="mt-1 list-disc pl-5">{leadDiscoveryMeta.warnings.map((warning: string, index: number) => <li key={index}>{warning}</li>)}</ul></div>}
           {leads.length > 0 && <div className="grid gap-3 sm:grid-cols-2">{leads.map((lead) => <article key={lead.id} className="rounded-xl border border-outline-variant/40 bg-surface-container-lowest p-4">
             <div className="flex flex-wrap items-start justify-between gap-2"><h3 className="font-bold text-on-surface">{lead.businessName}</h3><span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${lead.source === 'njs' ? 'bg-primary/10 text-primary' : 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'}`}>{lead.sourceLabel || 'External source'}</span></div>
