@@ -173,6 +173,18 @@ async function handleAuthMe(request: Request, env: Env) {
   if ("error" in auth) return json({ error: auth.error }, auth.status);
 
   const { supabase, user } = auth;
+
+  // Claim the first-50 launch Pro month only after Supabase confirms the email.
+  // The database function is atomic and idempotent; failures are retried on a later sign-in.
+  if (user.email_confirmed_at) {
+    const { error: promoError } = await supabase.rpc("claim_njs_launch_promo", {
+      p_user_id: user.id,
+    });
+    if (promoError) {
+      console.error("NJS launch promotion claim could not be processed:", promoError.message);
+    }
+  }
+
   const email = user.email!.trim().toLowerCase();
   const metadata = user.user_metadata ?? {};
 
