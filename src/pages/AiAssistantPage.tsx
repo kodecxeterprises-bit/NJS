@@ -25,6 +25,7 @@ interface LeadItem {
   sourceLabel?: string;
   address?: string;
   phone?: string;
+  email?: string;
   mapsUrl?: string;
   url?: string;
   snippet?: string;
@@ -134,6 +135,7 @@ async function searchOverturePlaces(query: string, location: string): Promise<Le
     address: place.address || undefined,
     website: place.website || undefined,
     phone: place.phone || undefined,
+    email: place.email || undefined,
     source: 'overture' as const,
     sourceLabel: `Overture Maps · ${country.name}`,
     url: 'https://explore.overturemaps.org/',
@@ -176,6 +178,11 @@ export const AiAssistantPage: React.FC<AiAssistantPageProps> = ({ onNavigate, in
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [externalLead, setExternalLead] = useState<LeadItem | null>(null);
+  const [externalMessage, setExternalMessage] = useState('');
+  const [externalContactMethod, setExternalContactMethod] = useState<'whatsapp' | 'email' | 'phone' | 'website'>('whatsapp');
+  const [externalInquiryResult, setExternalInquiryResult] = useState<any>(null);
+  const [inquiryHistory, setInquiryHistory] = useState<any[]>([]);
 
   const currentTool = useMemo(() => tools.find((tool) => tool.id === activeTool)!, [activeTool]);
   const clearMessages = () => { setNotice(''); setError(''); };
@@ -256,6 +263,7 @@ export const AiAssistantPage: React.FC<AiAssistantPageProps> = ({ onNavigate, in
       sourceLabel: lead.sourceLabel,
       address: lead.address,
       phone: lead.phone,
+      email: lead.email,
       mapsUrl: lead.mapsUrl,
       url: lead.url,
       snippet: lead.snippet,
@@ -314,6 +322,53 @@ export const AiAssistantPage: React.FC<AiAssistantPageProps> = ({ onNavigate, in
       body: JSON.stringify({ leadName: selectedLead?.businessName || 'Business contact', leadId: selectedLead?.id, goal: outreachGoal, tone: outreachTone, content: outreachDraft }),
     });
     setNotice('Outreach draft saved. It has not been sent.');
+  });
+
+  const openExternalContact = (lead: LeadItem) => {
+    setExternalLead(lead);
+    setExternalMessage(`Hello ${lead.businessName}, I discovered your business through NJS and would like to learn more about your products or services. Could you please share your current information and how we can work together?`);
+    setExternalContactMethod(lead.phone ? 'whatsapp' : lead.email ? 'email' : 'website');
+    setExternalInquiryResult(null);
+    void apiFetch('/api/global-connect/inquiries').then((result) => setInquiryHistory(result.inquiries ?? [])).catch(() => {});
+  };
+
+  const prepareExternalInquiry = () => run(async () => {
+    if (!externalLead || externalLead.source === 'njs') throw new Error('Choose an external business listing first.');
+    if (!externalMessage.trim()) throw new Error('Write a message before preparing your inquiry.');
+    const result = await apiFetch('/api/global-connect/inquiries', {
+      method: 'POST',
+      body: JSON.stringify({
+        businessName: externalLead.businessName,
+        source: externalLead.source,
+        sourceListingId: externalLead.id,
+        industry: externalLead.industry,
+        location: [externalLead.city, externalLead.country, externalLead.address].filter(Boolean).join(', '),
+        phone: externalLead.phone,
+        email: externalLead.email,
+        website: externalLead.website,
+        contactMethod: externalContactMethod,
+        message: externalMessage.trim(),
+      }),
+    });
+    setExternalInquiryResult(result);
+    setInquiryHistory((current) => [result.inquiry, ...current.filter((item) => item.id !== result.inquiry.id)].slice(0, 50));
+    setNotice('Inquiry saved in NJS. Choose the contact button below to open the business\'s public channel. NJS cannot confirm delivery or receipt.');
+  });
+
+  const markExternalHandoff = (inquiryId: string) => {
+    void apiFetch(`/api/global-connect/inquiries/${inquiryId}/handoff`, { method: 'POST' })
+      .then((result) => {
+        if (result.inquiry) setInquiryHistory((current) => current.map((item) => item.id === inquiryId ? { ...item, ...result.inquiry } : item));
+      })
+      .catch((err: any) => console.warn('Could not update Global Connect handoff status:', err));
+  };
+
+  const sendNjsConnectionRequest = (lead: LeadItem) => run(async () => {
+    await apiFetch('/api/connections/request', {
+      method: 'POST',
+      body: JSON.stringify({ targetBusinessId: lead.id, message: `Hello ${lead.businessName}, I discovered your business through NJS Global Search and would like to connect.` }),
+    });
+    setNotice(`Connection request sent to ${lead.businessName}. Once accepted, you can continue the conversation in NJS Messages.`);
   });
 
   const applyParsedBriefToMatches = () => {
@@ -375,6 +430,18 @@ export const AiAssistantPage: React.FC<AiAssistantPageProps> = ({ onNavigate, in
           </div>
           <div className="rounded-xl border border-outline-variant/30 bg-surface-container-low p-3 text-xs leading-relaxed text-on-surface-variant">NJS searches its registered businesses, OpenStreetMap, Wikidata, and the global Overture Maps Places index. Include a country in Location so NJS can load the matching country shard. Every listing is labelled by its source. External listings are not NJS members or NJS-verified businesses. Overture is a public places dataset; records can be incomplete, duplicated, or outdated and should be independently verified.</div>
           {leadDiscoveryMeta?.warnings?.length > 0 && <div className="rounded-xl border border-outline-variant/40 bg-surface-container-low p-3 text-xs leading-relaxed text-on-surface-variant"><strong>Some sources need attention:</strong><ul className="mt-1 list-disc pl-5">{leadDiscoveryMeta.warnings.map((warning: string, index: number) => <li key={index}>{warning}</li>)}</ul></div>}
+          {externalLead && <div className="rounded-2xl border border-primary/30 bg-primary/5 p-4 sm:p-5 space-y-3">
+            <div className="flex flex-wrap items-start justify-between gap-2"><div><p className="text-xs font-bold uppercase tracking-wider text-primary">NJS Global Connect</p><h3 className="mt-1 font-bold text-on-surface">Contact {externalLead.businessName}</h3><p className="mt-1 text-xs text-on-surface-variant">External listing · {externalLead.sourceLabel || externalLead.source{'}'}</p></div><button className="text-xs font-semibold text-on-surface-variant hover:text-on-surface" onClick={() => { setExternalLead(null); setExternalInquiryResult(null); }}>Close</button></div>
+            <p className="text-xs leading-relaxed text-on-surface-variant">NJS saves your inquiry and opens a public contact channel supplied by the listing. The message is not delivered through NJS, and opening a channel does not confirm delivery.</p>
+            <label className="block text-sm font-semibold text-on-surface">Your inquiry<textarea className={`${inputClass} mt-1.5 min-h-32 resize-y`} value={externalMessage} onChange={(event) => setExternalMessage(event.target.value)} maxLength={5000} /></label>
+            <div className="flex flex-wrap items-end gap-3"><label className="min-w-48 flex-1 text-xs font-semibold text-on-surface-variant">Contact channel<select className={`${inputClass} mt-1`} value={externalContactMethod} onChange={(event) => setExternalContactMethod(event.target.value as typeof externalContactMethod)}>
+              {externalLead.phone && <><option value="whatsapp">WhatsApp</option><option value="phone">Phone call</option></>}
+              {externalLead.email && <option value="email">Email</option>}
+              {externalLead.website && <option value="website">Business website</option>}
+            </select></label><button className={primaryButton} disabled={busy || externalMessage.trim().length < 10} onClick={prepareExternalInquiry}>Prepare inquiry</button></div>
+            {externalInquiryResult?.contactLinks?.[externalContactMethod] && <div className="rounded-xl border border-outline-variant/40 bg-surface-container-lowest p-3 space-y-2"><p className="text-sm font-semibold text-on-surface">Your inquiry is saved and ready</p><p className="text-xs text-on-surface-variant">{externalInquiryResult.handoffNotice}</p><a href={externalInquiryResult.contactLinks[externalContactMethod]} target={externalContactMethod === 'phone' ? undefined : '_blank'} rel="noreferrer" onClick={() => markExternalHandoff(externalInquiryResult.inquiry.id)} className={primaryButton}>Open {externalContactMethod === 'whatsapp' ? 'WhatsApp' : externalContactMethod === 'email' ? 'email app' : externalContactMethod === 'phone' ? 'phone dialer' : 'business website'} <span className="material-symbols-outlined">open_in_new</span></a></div>}
+          </div>}
+          {inquiryHistory.length > 0 && <div className="rounded-2xl border border-outline-variant/30 bg-surface-container-low p-4"><div className="flex items-center justify-between gap-2"><h3 className="font-bold text-on-surface">Your Global Connect activity</h3><button className="text-xs font-semibold text-primary" onClick={() => void apiFetch('/api/global-connect/inquiries').then((result) => setInquiryHistory(result.inquiries ?? [])).catch((err: any) => setError(err.message))}>Refresh</button></div><div className="mt-3 space-y-2">{inquiryHistory.slice(0, 5).map((item) => <div key={item.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-surface-container-lowest p-3"><div><p className="text-sm font-semibold text-on-surface">{item.business_name}</p><p className="text-[11px] text-on-surface-variant">{item.source} · {new Date(item.created_at).toLocaleDateString()}</p></div><span className="rounded-full bg-surface-container-high px-2.5 py-1 text-[10px] font-bold uppercase text-on-surface-variant">{item.status === 'handed_off' ? 'Channel opened' : item.status}</span></div>)}</div></div>}
           {leads.length > 0 && <div className="grid gap-3 sm:grid-cols-2">{leads.map((lead) => <article key={lead.id} className="rounded-xl border border-outline-variant/40 bg-surface-container-lowest p-4">
             <div className="flex flex-wrap items-start justify-between gap-2"><h3 className="font-bold text-on-surface">{lead.businessName}</h3><span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${lead.source === 'njs' ? 'bg-primary/10 text-primary' : 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'}`}>{lead.sourceLabel || 'External source'}</span></div>
             <p className="mt-1 text-xs text-on-surface-variant">{[lead.industry, lead.city, lead.country, lead.address].filter(Boolean).join(' · ')}</p>
@@ -382,7 +449,7 @@ export const AiAssistantPage: React.FC<AiAssistantPageProps> = ({ onNavigate, in
             {typeof lead.rating === 'number' && <p className="mt-2 text-xs text-on-surface-variant">Rating: {lead.rating.toFixed(1)}{lead.reviewCount ? ` · ${lead.reviewCount} reviews` : ''}</p>}
             {lead.snippet && <p className="mt-2 text-xs leading-relaxed text-on-surface-variant">{lead.snippet}</p>}
             <div className="mt-3 flex flex-wrap gap-3 text-xs font-semibold">
-              {lead.source === 'njs' ? <button onClick={() => { setSelectedLead(lead); setActiveTool('outreach'); }} className="text-primary hover:underline">Draft outreach <span className="material-symbols-outlined align-middle text-sm">arrow_forward</span></button> : <>
+              {lead.source === 'njs' ? <><button onClick={() => sendNjsConnectionRequest(lead)} className="text-primary hover:underline">Connect on NJS</button><button onClick={() => { setSelectedLead(lead); setActiveTool('outreach'); }} className="text-primary hover:underline">Draft outreach</button></> : <><button onClick={() => openExternalContact(lead)} disabled={!lead.phone && !lead.email && !lead.website} className="text-primary hover:underline disabled:cursor-not-allowed disabled:opacity-40">Contact via Global Connect</button>
                 {lead.mapsUrl && <a href={lead.mapsUrl} target="_blank" rel="noreferrer" className="text-primary hover:underline">Open in OpenStreetMap ↗</a>}
                 {lead.url && <a href={lead.url} target="_blank" rel="noreferrer" className="text-primary hover:underline">View original listing ↗</a>}
                 {lead.website && lead.source === 'openstreetmap' && <a href={lead.website} target="_blank" rel="noreferrer" className="text-primary hover:underline">Business website ↗</a>}
