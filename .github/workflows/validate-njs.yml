@@ -2,9 +2,6 @@ name: Deploy NJS to Cloudflare
 
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - codex/supabase-auth-migration
 
 permissions:
   contents: read
