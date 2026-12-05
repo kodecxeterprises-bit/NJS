@@ -1,4 +1,4 @@
-export type DiscoverySource = 'njs' | 'openstreetmap';
+export type DiscoverySource = 'njs' | 'openstreetmap' | 'wikidata';
 
 export interface DiscoveryResult {
   id: string;
@@ -217,4 +217,99 @@ out center tags 40;`;
     .sort((a, b) => b._score - a._score)
     .slice(0, 30)
     .map(({ _score: _ignored, ...result }) => result);
+}
+
+
+export type GlobalDiscoverySource = DiscoverySource | 'wikidata';
+
+interface WikidataSearchItem {
+  id?: string;
+  title?: string;
+  label?: string;
+  description?: string;
+  concepturi?: string;
+}
+
+interface WikidataSearchPayload {
+  search?: WikidataSearchItem[];
+}
+
+const BUSINESS_DESCRIPTION = /business|company|corporation|enterprise|manufacturer|retailer|store|shop|restaurant|hotel|bank|school|university|hospital|clinic|organization|organisation|brand|airline|publisher|factory|service provider|nonprofit|non-profit/i;
+
+function isWikidataPayload(value: unknown): value is WikidataSearchPayload {
+  return Boolean(value && typeof value === 'object' && Array.isArray((value as { search?: unknown }).search));
+}
+
+/**
+ * Search Wikidata's public entity search API. This is deliberately a supplementary
+ * source: Wikidata is not a comprehensive business directory and may return sparse data.
+ */
+export async function searchWikidata(
+  query: string,
+  location: string,
+  fetcher: Fetcher = fetch,
+): Promise<DiscoveryResult[]> {
+  const terms = [query.trim(), location.trim() ? query.trim() + ' ' + location.trim() : '']
+    .filter(Boolean);
+  const results: DiscoveryResult[] = [];
+  const seen = new Set<string>();
+
+  for (const term of terms) {
+    const endpoint = new URL('https://www.wikidata.org/w/api.php');
+    endpoint.search = new URLSearchParams({
+      action: 'wbsearchentities',
+      search: term.slice(0, 180),
+      language: 'en',
+      uselang: 'en',
+      type: 'item',
+      limit: '10',
+      format: 'json',
+      origin: '*',
+    }).toString();
+
+    const response = await fetcher(endpoint.toString(), {
+      method: 'GET',
+      headers: {
+        Accept: 'application/json',
+        'User-Agent': 'NJS Global Discovery/1.0 (https://njs.chijiokeigbo1w.workers.dev/)',
+      },
+      signal: AbortSignal.timeout(8_000),
+    });
+
+    if (!response.ok) {
+      throw new Error('Wikidata search failed: HTTP ' + response.status);
+    }
+
+    const payload: unknown = await response.json();
+    if (!isWikidataPayload(payload)) {
+      throw new Error('Wikidata search returned an unexpected response');
+    }
+
+    for (const item of payload.search ?? []) {
+      const id = item.id ?? item.title;
+      const name = (item.label ?? item.title ?? '').trim();
+      if (!id || !/^Q\d+$/.test(id) || !name || seen.has(id)) continue;
+      const description = item.description?.trim() ?? '';
+      // Keep results business-oriented; don't turn every loosely related Wikidata
+      // person, place, or concept into a purported business lead.
+      if (description && !BUSINESS_DESCRIPTION.test(description)) continue;
+      if (!description && !query.toLowerCase().split(/\W+/).some((word) => word.length > 3 && name.toLowerCase().includes(word))) continue;
+
+      seen.add(id);
+      results.push({
+        id: 'wikidata:' + id,
+        businessName: name,
+        source: 'wikidata' as const,
+        sourceLabel: 'Wikidata',
+        industry: description || undefined,
+        city: location.split(',')[0]?.trim() || undefined,
+        url: 'https://www.wikidata.org/wiki/' + id,
+        snippet: description ? description + ' · Wikidata knowledge-base entry; verify current business details independently.' : 'Wikidata knowledge-base entry; verify current business details independently.',
+      });
+    }
+
+    if (results.length >= 15) break;
+  }
+
+  return results.slice(0, 15);
 }
