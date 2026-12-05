@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 
 interface SignUpPageProps {
@@ -16,6 +16,16 @@ export const SignUpPage: React.FC<SignUpPageProps> = ({ onNavigate, onRegistered
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
+  const [promoSlotsRemaining, setPromoSlotsRemaining] = useState<number | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    fetch('/api/billing/promo-status')
+      .then((response) => response.ok ? response.json() : null)
+      .then((result) => { if (active && result?.success) setPromoSlotsRemaining(Number(result.slotsRemaining)); })
+      .catch(() => undefined);
+    return () => { active = false; };
+  }, []);
 
   const handleGoogleSignUp = async () => {
     setError(null);
@@ -95,8 +105,14 @@ export const SignUpPage: React.FC<SignUpPageProps> = ({ onNavigate, onRegistered
               Start your journey with NJS Enterprise today.
             </p>
             <div className="mt-4 w-full rounded-xl border border-primary/20 bg-primary/5 px-4 py-3 text-center">
-              <p className="text-sm font-bold text-primary">First 50 verified signups get 1 month of NJS Pro free.</p>
-              <p className="mt-1 text-xs text-on-surface-variant">No payment details required. Your free month starts after email verification.</p>
+              {promoSlotsRemaining === 0 ? (
+                <p className="text-sm font-bold text-on-surface-variant">The first-50 NJS Pro launch offer has been fully claimed.</p>
+              ) : (
+                <>
+                  <p className="text-sm font-bold text-primary">First 50 verified signups get 1 month of NJS Pro free.</p>
+                  <p className="mt-1 text-xs text-on-surface-variant">No payment details required. Your free month starts after email verification{promoSlotsRemaining !== null ? ` · ${promoSlotsRemaining} ${promoSlotsRemaining === 1 ? 'slot' : 'slots'} left` : ''}.</p>
+                </>
+              )}
             </div>
           </div>
 
