@@ -121,11 +121,15 @@ export function checkoutVerificationOutcome(status: string): "paid" | "terminal"
 }
 
 function paystackKey(env: BillingEnv): string {
-  // This initial integration is deliberately restricted to Paystack Test Mode.
-  if (!env.PAYSTACK_SECRET_KEY?.startsWith("sk_test_")) {
-    throw new Error("Paystack Test Mode is not configured.");
+  const key = env.PAYSTACK_SECRET_KEY;
+  if (!key || (!key.startsWith("sk_test_") && !key.startsWith("sk_live_"))) {
+    throw new Error("A valid Paystack Test or Live secret key is not configured.");
   }
-  return env.PAYSTACK_SECRET_KEY;
+  return key;
+}
+
+function paystackDomain(env: BillingEnv): "test" | "live" {
+  return paystackKey(env).startsWith("sk_live_") ? "live" : "test";
 }
 
 async function paystackRequest(env: BillingEnv, path: string, body?: unknown) {
@@ -308,7 +312,7 @@ export async function initializeCheckout(request: Request, env: BillingEnv) {
     try { verifiedPayload = await verifyTransaction(env, stalePayment.reference); }
     catch { return json({ error: "Could not verify your earlier checkout. Please retry shortly." }, 502); }
     if (!isRecord(verifiedPayload) || typeof verifiedPayload.status !== "string"
-      || verifiedPayload.reference !== stalePayment.reference || verifiedPayload.domain !== "test"
+      || verifiedPayload.reference !== stalePayment.reference || verifiedPayload.domain !== paystackDomain(env)
       || !verifiedPlanAmountMatches(verifiedPayload, APPROVED_AMOUNTS[stalePayment.plan_code])
       || Number(stalePayment.amount_kobo) !== APPROVED_AMOUNTS[stalePayment.plan_code]
       || verifiedPayload.currency !== stalePayment.currency || verifiedPayload.currency !== "NGN") {
@@ -484,7 +488,7 @@ export async function schedulePlanChange(request: Request, env: BillingEnv) {
     if (lastPayment?.reference) {
       try {
         const verified = await verifyTransaction(env, lastPayment.reference);
-        if (verified?.status === "success" && verified.reference === lastPayment.reference && verified.domain === "test"
+        if (verified?.status === "success" && verified.reference === lastPayment.reference && verified.domain === paystackDomain(env)
           && typeof verified?.authorization?.authorization_code === "string") {
           reusableAuthorization = verified.authorization.authorization_code;
           customerCode = typeof verified?.customer?.customer_code === "string" ? verified.customer.customer_code : customerCode;
@@ -683,7 +687,7 @@ export function verifiedPlanAmountMatches(verified: any, expectedAmount: number)
 
 async function getPaystackSubscriptionStatus(env: BillingEnv, code: string): Promise<string> {
   const current = await paystackRequest(env, `/subscription/${encodeURIComponent(code)}`);
-  if (current?.subscription_code !== code || current?.domain !== "test" || typeof current?.status !== "string") {
+  if (current?.subscription_code !== code || current?.domain !== paystackDomain(env) || typeof current?.status !== "string") {
     throw new Error("Could not verify Paystack subscription state.");
   }
   return current.status;
@@ -694,7 +698,7 @@ async function processSuccessfulPayment(supabase: BillingClient, env: BillingEnv
     : typeof eventData?.transaction?.reference === "string" ? eventData.transaction.reference : "";
   if (!/^[A-Za-z0-9_.=-]{6,120}$/.test(reference)) return;
   const verified = await verifyTransaction(env, reference);
-  if (verified?.status !== "success" || verified.reference !== reference || verified.domain !== "test") {
+  if (verified?.status !== "success" || verified.reference !== reference || verified.domain !== paystackDomain(env)) {
     throw new Error("Payment verification failed.");
   }
 
