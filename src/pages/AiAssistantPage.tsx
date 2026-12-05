@@ -40,10 +40,24 @@ async function searchOvertureNigeria(query: string, location: string): Promise<L
     throw new Error('Enter Nigeria or a Nigerian city/state in Location to search the Overture Nigeria index.');
   }
   if (!overtureNigeriaIndexPromise) {
-    overtureNigeriaIndexPromise = fetch('/data/overture-ng.json')
-      .then((response) => {
-        if (!response.ok) throw new Error('Nigeria places index is not deployed yet. Run the Overture Nigeria refresh workflow.');
-        return response.json();
+    overtureNigeriaIndexPromise = fetch('/data/overture-ng.json', {
+      headers: { Accept: 'application/json' },
+      cache: 'no-cache',
+    })
+      .then(async (response) => {
+        const contentType = response.headers.get('content-type') || '';
+        if (!response.ok) {
+          throw new Error(`Overture index request failed (HTTP ${response.status}). Run the Overture Nigeria refresh workflow and confirm the deployed site is using the NJS Cloudflare Worker.`);
+        }
+        if (!contentType.toLowerCase().includes('application/json')) {
+          const preview = (await response.text()).slice(0, 120).replace(/\\s+/g, ' ');
+          throw new Error(`The Overture index URL returned ${contentType || 'an unknown content type'} instead of JSON. The server returned: ${preview}. This usually means the index file is missing from the deployed site's static assets or the app is being opened on a different deployment.`);
+        }
+        const index = await response.json();
+        if (!index || !Array.isArray(index.records)) {
+          throw new Error('The deployed Overture index is not in the expected format. Refresh the Nigeria index and try again.');
+        }
+        return index;
       })
       .catch((error) => {
         overtureNigeriaIndexPromise = null;
