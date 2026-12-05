@@ -839,6 +839,22 @@ export default {
     const url = new URL(request.url);
 
     try {
+      // Data files must never silently fall through to the SPA index.html.
+      // Run /data/* through the Worker so missing JSON assets return a clear 404.
+      if (url.pathname.startsWith("/data/")) {
+        const assetResponse = await env.ASSETS.fetch(request);
+        const contentType = assetResponse.headers.get("content-type") || "";
+        if (!assetResponse.ok || !contentType.toLowerCase().includes("application/json")) {
+          return json({
+            error: "Requested data asset is missing or was not served as JSON.",
+            path: url.pathname,
+            assetStatus: assetResponse.status,
+            contentType,
+          }, 404);
+        }
+        return assetResponse;
+      }
+
       if (url.pathname === "/api/health") {
         return json({ success: true, service: "NJS Worker" });
       }
