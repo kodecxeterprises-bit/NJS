@@ -30,10 +30,10 @@ const {
 afterEach(() => { fetchImplementation = originalFetch; });
 
 const checkoutPlans = [
-  { planCode: "pro_monthly", interval: "monthly", amountKobo: 1_500_000, paystackCode: "PLN_zywosdp6f0zzf7c" },
-  { planCode: "pro_annual", interval: "annual", amountKobo: 15_000_000, paystackCode: "PLN_xezcdn9iihl5tez" },
-  { planCode: "enterprise_monthly", interval: "monthly", amountKobo: 5_000_000, paystackCode: "PLN_rvh1gflfoilesru" },
-  { planCode: "enterprise_annual", interval: "annual", amountKobo: 50_000_000, paystackCode: "PLN_2w0l4q51l03918s" },
+  { planCode: "pro_monthly", interval: "monthly", amountKobo: 1_500_000, paystackCode: "PLN_atq5oe4rsf08nrx" },
+  { planCode: "pro_annual", interval: "annual", amountKobo: 15_000_000, paystackCode: "PLN_ymzcntpdkjln9nr" },
+  { planCode: "enterprise_monthly", interval: "monthly", amountKobo: 5_000_000, paystackCode: "PLN_x2wm70puctdb1ra" },
+  { planCode: "enterprise_annual", interval: "annual", amountKobo: 50_000_000, paystackCode: "PLN_jbtjiv77hgl38sg" },
 ] as const;
 
 function mockCheckoutDatabase(planCode: string, interval: string, amountKobo: number) {
@@ -146,7 +146,7 @@ test("synchronized support and connection migrations retain the intended securit
 test("accepts only the four configured internal plan keys", () => {
   assert.equal(isPlanCode("pro_monthly"), true);
   assert.equal(isPlanCode("enterprise_annual"), true);
-  assert.equal(isPlanCode("PLN_zywosdp6f0zzf7c"), false);
+  assert.equal(isPlanCode("PLN_atq5oe4rsf08nrx"), false);
   assert.equal(isPlanCode("pro_weekly"), false);
   assert.equal(isPlanCode(null), false);
 });
