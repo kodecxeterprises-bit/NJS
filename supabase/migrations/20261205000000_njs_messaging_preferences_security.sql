@@ -1,6 +1,4 @@
 -- NJS messaging lifecycle, participant security, preferences, and opportunity response hardening.
--- Conversation creation is performed by a database trigger so accepting a connection
--- and creating its conversation cannot drift apart.
 
 create or replace function public.create_njs_conversation_for_accepted_connection()
 returns trigger
@@ -9,11 +7,10 @@ security definer
 set search_path = ''
 as $$
 begin
-  if tg_op = 'INSERT' then
-    if new.status <> 'accepted' then
-      return new;
-    end if;
-  elsif new.status <> 'accepted' or old.status is not distinct from new.status then
+  if new.status is distinct from 'accepted' then
+    return new;
+  end if;
+  if tg_op = 'UPDATE' and old.status is not distinct from new.status then
     return new;
   end if;
 
@@ -27,6 +24,9 @@ $$;
 
 revoke all on function public.create_njs_conversation_for_accepted_connection() from public, anon, authenticated;
 
+-- Replace the previous invoker trigger: after INSERT privileges are revoked,
+-- conversation creation must happen only through the locked-down trigger above.
+drop trigger if exists connections_create_conversation on public.connections;
 drop trigger if exists njs_create_conversation_after_connection_insert on public.connections;
 create trigger njs_create_conversation_after_connection_insert
 after insert on public.connections
@@ -41,15 +41,16 @@ for each row
 when (new.status = 'accepted' and old.status is distinct from new.status)
 execute function public.create_njs_conversation_for_accepted_connection();
 
--- Backfill conversations for all currently accepted connections.
 insert into public.conversations (user_a, user_b)
 select least(requester_id, recipient_id), greatest(requester_id, recipient_id)
 from public.connections
 where status = 'accepted'
 on conflict (user_a, user_b) do nothing;
 
--- Conversations may only be read while the underlying connection is accepted.
+-- Remove both historical policy names and replace them with accepted-pair checks.
 drop policy if exists "Conversation participants can read" on public.conversations;
+drop policy if exists "Accepted partners can read conversations" on public.conversations;
+drop policy if exists "Accepted connection participants can read conversations" on public.conversations;
 create policy "Accepted connection participants can read conversations"
 on public.conversations
 for select
@@ -67,11 +68,13 @@ using (
   )
 );
 
--- Clients cannot manufacture conversations between arbitrary accounts.
 drop policy if exists "Conversation participants can create" on public.conversations;
+drop policy if exists "Accepted partners can create conversations" on public.conversations;
 revoke insert on public.conversations from anon, authenticated;
 
 drop policy if exists "Participants can read messages" on public.messages;
+drop policy if exists "Accepted partners can read messages" on public.messages;
+drop policy if exists "Accepted connection participants can read messages" on public.messages;
 create policy "Accepted connection participants can read messages"
 on public.messages
 for select
@@ -92,6 +95,8 @@ using (
 );
 
 drop policy if exists "Participants can send own messages" on public.messages;
+drop policy if exists "Accepted partners can send own messages" on public.messages;
+drop policy if exists "Accepted connection participants can send own messages" on public.messages;
 create policy "Accepted connection participants can send own messages"
 on public.messages
 for insert
@@ -112,7 +117,6 @@ with check (
   )
 );
 
--- Restrict client-side connection responses to pending requests and valid outcomes.
 drop policy if exists "Recipients can respond to requests" on public.connections;
 create policy "Recipients can respond to pending requests"
 on public.connections
@@ -127,7 +131,6 @@ with check (
   and status in ('accepted', 'rejected')
 );
 
--- A response is valid only for an open opportunity owned by somebody else.
 drop policy if exists "Users can respond as themselves" on public.opportunity_responses;
 create policy "Users can respond to open opportunities as themselves"
 on public.opportunity_responses
@@ -144,7 +147,6 @@ with check (
   )
 );
 
--- Persist account-level AI and notification preferences.
 create table if not exists public.user_preferences (
   user_id uuid primary key references auth.users(id) on delete cascade,
   ai_rigor text not null default 'standard'
@@ -184,8 +186,6 @@ with check (user_id = (select auth.uid()));
 grant select, insert, update on public.user_preferences to authenticated;
 grant all on public.user_preferences to service_role;
 
-
--- Apply the persisted notification switches to the existing notification triggers.
 create or replace function public.create_njs_connection_notification()
 returns trigger
 language plpgsql
@@ -293,3 +293,7 @@ begin
   return new;
 end;
 $$;
+
+-- These functions are trigger-only SECURITY DEFINER routines, not public RPCs.
+revoke all privileges on function public.create_njs_connection_notification() from public, anon, authenticated;
+revoke all privileges on function public.create_njs_message_notification() from public, anon, authenticated;
