@@ -50,9 +50,31 @@ test('OpenStreetMap search returns no results when no location is supplied', asy
   assert.deepEqual(results, []);
 });
 
-test('OpenStreetMap provider failures are surfaced for graceful route handling', async () => {
+test('OpenStreetMap search falls back when the primary Overpass endpoint returns 521', async () => {
+  const attempted: string[] = [];
+  const results = await searchOpenStreetMap('shops', 'Asaba', async (input) => {
+    const url = String(input);
+    attempted.push(url);
+    if (url.includes('overpass-api.de')) return new Response('origin unavailable', { status: 521 });
+    return Response.json({ elements: [{
+      type: 'node',
+      id: 456,
+      lat: 6.2,
+      lon: 6.7,
+      tags: { name: 'Fallback Listing', shop: 'computer' },
+    }] });
+  });
+
+  assert.deepEqual(attempted, [
+    'https://overpass-api.de/api/interpreter',
+    'https://overpass.kumi.systems/api/interpreter',
+  ]);
+  assert.equal(results[0].businessName, 'Fallback Listing');
+});
+
+test('OpenStreetMap provider failures are surfaced after all fallback endpoints fail', async () => {
   await assert.rejects(
     searchOpenStreetMap('shops', 'Asaba', async () => new Response('busy', { status: 429 })),
-    /OpenStreetMap search failed \(429\)/,
+    /all Overpass endpoints were unavailable/,
   );
 });
