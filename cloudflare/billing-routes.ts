@@ -955,7 +955,15 @@ export async function handlePaystackWebhook(request: Request, env: BillingEnv) {
   if (!signatureIsValid) return json({ error: "Invalid webhook signature." }, 401);
   let event: any;
   try { event = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(rawBody)); } catch { return json({ error: "Invalid webhook payload." }, 400); }
-  if (!event || typeof event.event !== "string" || !event.data || typeof event.data !== "object") {
+  if (!event || typeof event.event !== "string") {
+    return json({ error: "Invalid webhook payload." }, 400);
+  }
+
+  // Paystack may send a signed ping to verify webhook reachability. A ping is
+   // a transport check only: acknowledge it without touching Supabase or billing data.
+  if (event.event === "ping") return json({ success: true, received: "ping" });
+
+  if (!event.data || typeof event.data !== "object" || Array.isArray(event.data)) {
     return json({ error: "Invalid webhook payload." }, 400);
   }
 
