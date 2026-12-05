@@ -18,6 +18,8 @@ interface BillingSubscription {
   cancelAtPeriodEnd: boolean;
   isLaunchPromo?: boolean;
   launchPromoSlot?: number | null;
+  isLaunchPromo?: boolean;
+  launchPromoSlot?: number | null;
   scheduledChange?: { id: string; planCode: string; plan: 'pro' | 'enterprise' | 'free'; billingInterval: 'monthly' | 'annually'; effectiveAt: string } | null;
 }
 
