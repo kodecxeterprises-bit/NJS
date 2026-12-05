@@ -35,3 +35,8 @@ The Cloudflare dashboard can set Worker secrets under Workers & Pages â†’ njs â†
 ## Current intentional limitation
 
 NJS does not have an outbound email provider wired to `/api/outreach/send`. The endpoint deliberately returns HTTP 501 instead of claiming that a draft was emailed. Configure and verify an email provider before enabling real outreach delivery.
+
+
+## Messaging and preference migration
+
+Apply `supabase/migrations/20261205000000_njs_messaging_preferences_security.sql` once to the NJS Supabase project before deploying the updated Worker. It creates conversations automatically when connections are accepted, tightens messaging and opportunity-response RLS, and adds persistent account preferences. Existing accepted connections are backfilled. Do not manually create duplicate conversations.

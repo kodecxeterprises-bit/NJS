@@ -828,27 +828,8 @@ async function handleConnectionRespond(request: Request, env: Env) {
     }, 409);
   }
 
-  if (action === "accept") {
-    const { data: myBusiness } = await supabase
-      .from("business_profiles")
-      .select("business_name")
-      .eq("owner_id", user.id)
-      .maybeSingle();
-
-    const { error: notificationError } = await supabase
-      .from("notifications")
-      .insert({
-        user_id: connection.requester_id,
-        type: "connection_accepted",
-        title: "Connection Accepted",
-        message: `${myBusiness?.business_name || "A business"} accepted your connection request.`,
-        link: "/connections",
-      });
-
-    if (notificationError) {
-      console.error("Acceptance notification failed:", notificationError.message);
-    }
-  }
+  // The database acceptance trigger creates the conversation and notification
+  // atomically. Avoid a second notification insert here.
 
   return json({ success: true, status: nextStatus });
 }

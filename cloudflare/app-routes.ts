@@ -1,6 +1,6 @@
 
 import { createClient } from '@supabase/supabase-js';
-import { generateOpenAIText } from './openai';
+import { generateAIText } from './ai-provider';
 
 type Env = {
   SUPABASE_URL: string;
@@ -138,58 +138,33 @@ const mapOpportunity = (o: any, business?: any) => ({
 });
 
 async function ai(env: Env, prompt: string): Promise<string | null> {
-  // Gemini is the primary provider.
-  if (env.GEMINI_API_KEY?.trim()) {
-    try {
-      const response = await fetch(
-        'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent',
-        {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'x-goog-api-key': env.GEMINI_API_KEY.trim(),
-          },
-          body: JSON.stringify({
-            contents: [{ parts: [{ text: prompt }] }],
-            generationConfig: {
-              temperature: 0.35,
-              maxOutputTokens: 1200,
-            },
-          }),
-          signal: AbortSignal.timeout(30_000),
-        },
-      );
+  return generateAIText(env, prompt);
+}
 
-      if (!response.ok) {
-        throw new Error(`Gemini API request failed with status ${response.status}.`);
-      }
+const DEFAULT_PREFERENCES = {
+  aiRigor: 'standard',
+  autoSignalExtraction: true,
+  notifyConnectionRequests: true,
+  notifyOpportunities: true,
+  notifyMessages: true,
+};
 
-      const data: any = await response.json();
-      const result = data.candidates?.[0]?.content?.parts
-        ?.map((part: any) => part.text ?? '')
-        .join('')
-        .trim();
+async function loadPreferences(db: any, userId: string) {
+  const { data, error } = await db
+    .from('user_preferences')
+    .select('ai_rigor,auto_signal_extraction,notify_connection_requests,notify_opportunities,notify_messages')
+    .eq('user_id', userId)
+    .maybeSingle();
 
-      if (!result) {
-        throw new Error('Gemini returned no text output.');
-      }
+  if (error) throw error;
 
-      return result;
-    } catch (geminiError) {
-      console.error('Gemini provider failed; checking optional OpenAI fallback.', geminiError);
-
-      if (!env.OPENAI_API_KEY?.trim()) {
-        throw geminiError;
-      }
-    }
-  }
-
-  // OpenAI is used only when configured and Gemini is unavailable or failed.
-  if (env.OPENAI_API_KEY?.trim()) {
-    return generateOpenAIText(env, prompt);
-  }
-
-  return null;
+  return {
+    aiRigor: data?.ai_rigor ?? DEFAULT_PREFERENCES.aiRigor,
+    autoSignalExtraction: data?.auto_signal_extraction ?? DEFAULT_PREFERENCES.autoSignalExtraction,
+    notifyConnectionRequests: data?.notify_connection_requests ?? DEFAULT_PREFERENCES.notifyConnectionRequests,
+    notifyOpportunities: data?.notify_opportunities ?? DEFAULT_PREFERENCES.notifyOpportunities,
+    notifyMessages: data?.notify_messages ?? DEFAULT_PREFERENCES.notifyMessages,
+  };
 }
 
 function safeJson(text: string, fallback: any) {
@@ -227,6 +202,53 @@ export async function handleAppApi(
 
   if (method !== 'GET' && method !== 'HEAD' && !body) {
     return reply({ error: 'Invalid JSON body' }, 400);
+  }
+
+  if (path === '/api/preferences' && method === 'GET') {
+    try {
+      return reply({ preferences: await loadPreferences(db, user.id) });
+    } catch (error) {
+      console.error('Could not load user preferences:', error);
+      return reply({ error: 'Could not load your preferences' }, 500);
+    }
+  }
+
+  if (path === '/api/preferences' && method === 'PUT') {
+    const aiRigor = String(body!.aiRigor ?? DEFAULT_PREFERENCES.aiRigor);
+    if (!['standard', 'broad', 'strict'].includes(aiRigor)) {
+      return reply({ error: 'Invalid AI matching preference' }, 400);
+    }
+
+    const values = {
+      user_id: user.id,
+      ai_rigor: aiRigor,
+      auto_signal_extraction: typeof body!.autoSignalExtraction === 'boolean'
+        ? body!.autoSignalExtraction : DEFAULT_PREFERENCES.autoSignalExtraction,
+      notify_connection_requests: typeof body!.notifyConnectionRequests === 'boolean'
+        ? body!.notifyConnectionRequests : DEFAULT_PREFERENCES.notifyConnectionRequests,
+      notify_opportunities: typeof body!.notifyOpportunities === 'boolean'
+        ? body!.notifyOpportunities : DEFAULT_PREFERENCES.notifyOpportunities,
+      notify_messages: typeof body!.notifyMessages === 'boolean'
+        ? body!.notifyMessages : DEFAULT_PREFERENCES.notifyMessages,
+      updated_at: new Date().toISOString(),
+    };
+
+    const { error } = await db.from('user_preferences').upsert(values, { onConflict: 'user_id' });
+    if (error) {
+      console.error('Could not save user preferences:', error);
+      return reply({ error: 'Could not save your preferences' }, 500);
+    }
+
+    return reply({
+      success: true,
+      preferences: {
+        aiRigor: values.ai_rigor,
+        autoSignalExtraction: values.auto_signal_extraction,
+        notifyConnectionRequests: values.notify_connection_requests,
+        notifyOpportunities: values.notify_opportunities,
+        notifyMessages: values.notify_messages,
+      },
+    });
   }
 
   if (path === '/api/business/me' && method === 'GET') {
@@ -884,9 +906,19 @@ export async function handleAppApi(
     } : null;
 
     try {
+      const preferences = await loadPreferences(db, user.id);
+      const rigorInstruction = preferences.aiRigor === 'broad'
+        ? 'Include credible adjacent-industry matches when capabilities or products fit; clearly explain the adjacency.'
+        : preferences.aiRigor === 'strict'
+          ? 'Apply strict evidence standards. Treat location and certification requirements as mandatory only when explicitly stated and supported by supplied profile data. Never infer certifications or compliance.'
+          : 'Prioritize direct product/service and capability fit, with conservative industry and geography matching.';
+      const signalInstruction = preferences.autoSignalExtraction
+        ? 'Extract explicit location, quantity, and certification signals from the requirement and use them in scoring. Do not infer missing signals.'
+        : 'Use only the explicit matching criteria in the requirement; do not perform additional automatic signal extraction.';
+
       const text = await ai(
         env,
-        `You are the NJS B2B business matching analyst. Rank only the supplied registered businesses against the user's requirement. Consider product/service fit, capabilities, industry, geography, target markets, and buyer/supplier intent. Use conservative relevance scores from 0 to 100; do not reward missing information. Never invent facts, contact details, certifications, or verification. Return ONLY valid JSON in this exact shape: {"matches":[{"id":"candidate id","score":0,"whyThisMatch":"brief evidence-based explanation","criteriaMatched":["evidence term"]}]}. Include only plausible matches with score >= 35, sort highest first, and return at most 20. Every id must exactly match a supplied candidate id.\n\nUSER REQUIREMENT:\n${brief}\n\nREQUESTER BUSINESS CONTEXT (may be null):\n${JSON.stringify(requesterContext)}\n\nREGISTERED NJS CANDIDATES:\n${JSON.stringify(candidates)}`
+        `You are the NJS B2B business matching analyst. Rank only the supplied registered businesses against the user's requirement. Consider product/service fit, capabilities, industry, geography, target markets, and buyer/supplier intent. Use conservative relevance scores from 0 to 100; do not reward missing information. Never invent facts, contact details, certifications, or verification. ${rigorInstruction} ${signalInstruction} Return ONLY valid JSON in this exact shape: {"matches":[{"id":"candidate id","score":0,"whyThisMatch":"brief evidence-based explanation","criteriaMatched":["evidence term"]}]}. Include only plausible matches with score >= 35, sort highest first, and return at most 20. Every id must exactly match a supplied candidate id.\n\nUSER REQUIREMENT:\n${brief}\n\nREQUESTER BUSINESS CONTEXT (may be null):\n${JSON.stringify(requesterContext)}\n\nREGISTERED NJS CANDIDATES:\n${JSON.stringify(candidates)}`
       );
 
       if (!text) {

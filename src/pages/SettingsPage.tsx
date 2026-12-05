@@ -1,6 +1,23 @@
 import React, { useEffect, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
+import { supabase } from '../lib/supabase';
+
+type UserPreferences = {
+  aiRigor: 'standard' | 'broad' | 'strict';
+  autoSignalExtraction: boolean;
+  notifyConnectionRequests: boolean;
+  notifyOpportunities: boolean;
+  notifyMessages: boolean;
+};
+
+const DEFAULT_PREFERENCES: UserPreferences = {
+  aiRigor: 'standard',
+  autoSignalExtraction: true,
+  notifyConnectionRequests: true,
+  notifyOpportunities: true,
+  notifyMessages: true,
+};
 
 interface SettingsPageProps {
   onNavigate: (path: string) => void;
@@ -75,14 +92,110 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onNavigate, initialT
     }
   };
 
-  // AI Preferences
-  const [aiCreativity, setAiCreativity] = useState('Standard Intent');
-  const [autoVerifySourcing, setAutoVerifySourcing] = useState(true);
+  const [preferences, setPreferences] = useState<UserPreferences>(DEFAULT_PREFERENCES);
+  const [preferencesLoading, setPreferencesLoading] = useState(false);
+  const [preferencesSaving, setPreferencesSaving] = useState(false);
 
-  const handleSaveAccount = (e: React.FormEvent) => {
+  useEffect(() => {
+    if (!user?.id) return;
+    let cancelled = false;
+    setPreferencesLoading(true);
+    apiFetch('/api/preferences')
+      .then((result) => {
+        if (!cancelled && result.preferences) {
+          setPreferences({ ...DEFAULT_PREFERENCES, ...result.preferences });
+        }
+      })
+      .catch((error) => {
+        if (!cancelled) showToast(error instanceof Error ? error.message : 'Could not load preferences.', 'error');
+      })
+      .finally(() => {
+        if (!cancelled) setPreferencesLoading(false);
+      });
+    return () => { cancelled = true; };
+  }, [apiFetch, user?.id, showToast]);
+
+  const savePreferences = async () => {
+    setPreferencesSaving(true);
+    try {
+      const result = await apiFetch('/api/preferences', {
+        method: 'PUT',
+        body: JSON.stringify(preferences),
+      });
+      setPreferences({ ...DEFAULT_PREFERENCES, ...result.preferences });
+      showToast('Your preferences have been saved.', 'success');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'Could not save preferences.', 'error');
+    } finally {
+      setPreferencesSaving(false);
+    }
+  };
+
+  const handleSaveAccount = async (e: React.FormEvent) => {
     e.preventDefault();
-    setSavedSuccess(true);
-    setTimeout(() => setSavedSuccess(false), 3000);
+    if (!user?.id) return;
+
+    const nextName = userName.trim();
+    const nextEmail = userEmail.trim();
+    if (!nextName) {
+      showToast('Your name cannot be empty.', 'error');
+      return;
+    }
+    if (!nextEmail) {
+      showToast('Your email address is required.', 'error');
+      return;
+    }
+
+    const emailChanged = nextEmail.toLowerCase() !== user.email.toLowerCase();
+    const passwordChanged = Boolean(newPassword);
+    if (passwordChanged && newPassword.length < 8) {
+      showToast('Your new password must contain at least 8 characters.', 'error');
+      return;
+    }
+
+    if ((emailChanged || passwordChanged) && !currentPassword) {
+      showToast('Enter your current password to change your email or password.', 'error');
+      return;
+    }
+
+    try {
+      if (emailChanged || passwordChanged) {
+        const { error: reauthError } = await supabase.auth.signInWithPassword({
+          email: user.email,
+          password: currentPassword,
+        });
+        if (reauthError) throw new Error('Your current password is incorrect.');
+
+        const updates: { email?: string; password?: string } = {};
+        if (emailChanged) updates.email = nextEmail;
+        if (passwordChanged) updates.password = newPassword;
+        const { error: authUpdateError } = await supabase.auth.updateUser(updates);
+        if (authUpdateError) throw authUpdateError;
+      }
+
+      const { error: profileError } = await supabase
+        .from('profiles')
+        .upsert({
+          id: user.id,
+          full_name: nextName,
+          updated_at: new Date().toISOString(),
+        }, { onConflict: 'id' });
+      if (profileError) throw profileError;
+
+      await refreshUser();
+      setCurrentPassword('');
+      setNewPassword('');
+      setSavedSuccess(true);
+      window.setTimeout(() => setSavedSuccess(false), 3500);
+      showToast(
+        emailChanged
+          ? 'Profile saved. Check your new email address to confirm the email change.'
+          : 'Account details saved successfully.',
+        'success',
+      );
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'Could not save account changes.', 'error');
+    }
   };
 
   const tabs = [
@@ -227,42 +340,45 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onNavigate, initialT
             <div className="space-y-6">
               <h2 className="text-xl font-bold text-on-surface">AI Engine &amp; Intelligence Controls</h2>
               <p className="text-xs sm:text-sm text-on-surface-variant leading-relaxed">
-                NJS uses server-side Gemini 3.8 Flash to interpret intent and match verified enterprises with zero hallucinated profiles.
+                NJS uses OpenAI as its primary AI provider and Gemini as a fallback. Matching preferences are saved to your account and applied to AI business matching.
               </p>
 
               <div className="space-y-4">
                 <div className="p-4 rounded-xl bg-surface-container-low border border-outline-variant/20">
                   <label className="block text-xs font-bold text-on-surface mb-1">Matching Rigor</label>
                   <select
-                    value={aiCreativity}
-                    onChange={(e) => setAiCreativity(e.target.value)}
-                    className="w-full px-3.5 py-2 rounded-xl bg-surface border border-outline-variant text-xs sm:text-sm text-on-surface outline-none"
+                    value={preferences.aiRigor}
+                    onChange={(e) => setPreferences((current) => ({ ...current, aiRigor: e.target.value as UserPreferences['aiRigor'] }))}
+                    disabled={preferencesLoading || preferencesSaving}
+                    className="w-full px-3.5 py-2 rounded-xl bg-surface border border-outline-variant text-xs sm:text-sm text-on-surface outline-none disabled:opacity-60"
                   >
-                    <option>Standard Intent (Highest supply-chain precision)</option>
-                    <option>Broad Discovery (Include adjacent industries)</option>
-                    <option>Strict Compliance (Requires certified tier-1 standards)</option>
+                    <option value="standard">Standard intent (direct fit first)</option>
+                    <option value="broad">Broad discovery (include adjacent industries)</option>
+                    <option value="strict">Strict evidence (never infer compliance)</option>
                   </select>
                 </div>
 
                 <div className="p-4 rounded-xl bg-surface-container-low border border-outline-variant/20 flex items-center justify-between">
                   <div>
                     <strong className="block text-xs font-bold text-on-surface">Autonomous Signal Extraction</strong>
-                    <span className="text-xs text-on-surface-variant">Automatically parse locations and certifications from plain English briefs.</span>
+                    <span className="text-xs text-on-surface-variant">Extract explicit location and certification signals during AI business matching. Missing details are never assumed.</span>
                   </div>
                   <input
                     type="checkbox"
-                    checked={autoVerifySourcing}
-                    onChange={(e) => setAutoVerifySourcing(e.target.checked)}
+                    checked={preferences.autoSignalExtraction}
+                    onChange={(e) => setPreferences((current) => ({ ...current, autoSignalExtraction: e.target.checked }))}
+                    disabled={preferencesLoading || preferencesSaving}
                     className="w-4 h-4 accent-primary"
                   />
                 </div>
               </div>
 
               <button
-                onClick={() => showToast('AI preferences updated successfully.', 'success')}
-                className="px-6 py-2.5 rounded-xl bg-primary text-on-primary text-sm font-semibold hover:opacity-90 shadow-xs cursor-pointer"
+                onClick={() => void savePreferences()}
+                disabled={preferencesLoading || preferencesSaving}
+                className="px-6 py-2.5 rounded-xl bg-primary text-on-primary text-sm font-semibold hover:opacity-90 shadow-xs cursor-pointer disabled:opacity-60"
               >
-                Update AI Preferences
+                {preferencesSaving ? 'Saving…' : preferencesLoading ? 'Loading preferences…' : 'Update AI Preferences'}
               </button>
             </div>
           )}
@@ -317,19 +433,32 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onNavigate, initialT
               <h2 className="text-xl font-bold text-on-surface">Notification Preferences</h2>
               <div className="space-y-3">
                 {[
-                  { title: 'Connection Requests', desc: 'Notify when another business requests direct collaboration' },
-                  { title: 'New RFPs in My Sector', desc: 'Notify when a high-intent opportunity matches my capabilities' },
-                  { title: 'Direct Messages', desc: 'Receive instant alerts on incoming partner communications' },
-                ].map((item, i) => (
-                  <div key={i} className="p-4 rounded-xl bg-surface border border-outline-variant/20 flex items-center justify-between">
+                  { key: 'notifyConnectionRequests', title: 'Connection Requests', desc: 'Notify when another business requests direct collaboration' },
+                  { key: 'notifyOpportunities', title: 'New RFPs in My Sector', desc: 'Sector-matching alerts are not generated by NJS yet.', disabled: true },
+                  { key: 'notifyMessages', title: 'Direct Messages', desc: 'Receive instant alerts on incoming partner communications' },
+                ].map((item) => (
+                  <div key={item.key} className="p-4 rounded-xl bg-surface border border-outline-variant/20 flex items-center justify-between">
                     <div>
                       <div className="text-xs font-bold text-on-surface">{item.title}</div>
                       <div className="text-xs text-on-surface-variant">{item.desc}</div>
                     </div>
-                    <input type="checkbox" defaultChecked className="w-4 h-4 accent-primary" />
+                    <input
+                      type="checkbox"
+                      checked={preferences[item.key as keyof UserPreferences] as boolean}
+                      onChange={(event) => setPreferences((current) => ({ ...current, [item.key]: event.target.checked }))}
+                      disabled={preferencesLoading || preferencesSaving}
+                      className="w-4 h-4 accent-primary"
+                    />
                   </div>
                 ))}
               </div>
+              <button
+                onClick={() => void savePreferences()}
+                disabled={preferencesLoading || preferencesSaving}
+                className="px-6 py-2.5 rounded-xl bg-primary text-on-primary text-sm font-semibold disabled:opacity-60"
+              >
+                {preferencesSaving ? 'Saving…' : 'Save Notification Preferences'}
+              </button>
             </div>
           )}
 
