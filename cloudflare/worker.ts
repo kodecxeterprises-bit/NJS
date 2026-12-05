@@ -250,7 +250,7 @@ async function handleAuthMe(request: Request, env: Env) {
 
   const { data: currentBillingRows, error: billingError } = await supabase
     .from("subscriptions")
-    .select("id, plan_code, status, amount_kobo, currency, current_period_start, current_period_end, cancel_at_period_end, cancelled_at, created_at")
+    .select("id, plan_code, status, amount_kobo, currency, current_period_start, current_period_end, cancel_at_period_end, cancelled_at, created_at, metadata")
     .eq("user_id", user.id)
     .in("status", ["active", "non_renewing", "past_due"])
     .order("created_at", { ascending: false })
@@ -265,7 +265,7 @@ async function handleAuthMe(request: Request, env: Env) {
   if (!billing) {
     const { data: latestRows, error: latestError } = await supabase
       .from("subscriptions")
-      .select("id, plan_code, status, amount_kobo, currency, current_period_start, current_period_end, cancel_at_period_end, cancelled_at, created_at")
+      .select("id, plan_code, status, amount_kobo, currency, current_period_start, current_period_end, cancel_at_period_end, cancelled_at, created_at, metadata")
       .eq("user_id", user.id)
       .order("created_at", { ascending: false })
       .limit(1);
@@ -311,6 +311,8 @@ async function handleAuthMe(request: Request, env: Env) {
         currentPeriodEnd: billing.current_period_end,
         cancelAtPeriodEnd: billing.cancel_at_period_end,
         cancelledAt: billing.cancelled_at,
+        isLaunchPromo: billing.metadata?.launch_promo === true,
+        launchPromoSlot: billing.metadata?.launch_promo_slot ?? null,
       } : { status: "free" }),
     },
   });
