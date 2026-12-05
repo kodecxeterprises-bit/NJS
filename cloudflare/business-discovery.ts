@@ -69,7 +69,7 @@ function category(tags: Record<string, string>): string | undefined {
 }
 
 function responseDetail(body: string): string {
-  const normalized = body.replace(/<[^>]*>/g, ' ').replace(/\\s+/g, ' ').trim();
+  const normalized = body.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
   return normalized.slice(0, 180);
 }
 
