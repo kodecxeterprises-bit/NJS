@@ -445,3 +445,104 @@ test("accepts Paystack fees only when the total reconciles to the approved plan 
     fees: -1,
   }, baseAmount), false);
 });
+
+test("processes a signed successful payment webhook and activates the matching NJS subscription", async () => {
+  const webhookSecret = "whsec_unit_test_only";
+  const reference = "njs-test-payment-20261205";
+  const paidAt = "2026-12-05T12:00:00.000Z";
+  const nextPaymentDate = "2027-01-05T12:00:00.000Z";
+  const paymentUpdates: Record<string, unknown>[] = [];
+  const subscriptionUpdates: Record<string, unknown>[] = [];
+  const eventUpdates: Record<string, unknown>[] = [];
+
+  fetchImplementation = async (input, init) => {
+    const url = new URL(input instanceof Request ? input.url : String(input));
+    const method = init?.method ?? (input instanceof Request ? input.method : "GET");
+    const body = typeof init?.body === "string" ? JSON.parse(init.body) : null;
+
+    if (url.hostname === "api.paystack.co" && url.pathname === `/transaction/verify/${reference}`) {
+      return Response.json({ status: true, data: {
+        id: 987654, reference, status: "success", domain: "test",
+        amount: 1_500_000, requested_amount: 1_500_000, fees: 0,
+        currency: "NGN", paid_at: paidAt,
+        authorization: { authorization_code: "AUTH_test_authorization" },
+        subscription: { subscription_code: "SUB_test_123", email_token: "EMAIL_test_token" },
+      } });
+    }
+
+    if (!url.pathname.startsWith("/rest/v1/")) {
+      throw new Error(`Unexpected request: ${method} ${url.pathname}`);
+    }
+
+    const table = url.pathname.split("/").pop();
+    if (table === "paystack_webhook_events" && method === "POST") {
+      return new Response(null, { status: 201 });
+    }
+    if (table === "paystack_webhook_events" && method === "PATCH") {
+      eventUpdates.push(body);
+      return new Response(null, { status: 204 });
+    }
+    if (table === "payment_transactions" && method === "GET") {
+      return Response.json({
+        id: "payment-test-1", user_id: "user-test-1", subscription_id: "subscription-test-1",
+        plan_code: "pro_monthly", reference, amount_kobo: 1_500_000, currency: "NGN", status: "pending",
+      });
+    }
+    if (table === "payment_transactions" && method === "PATCH") {
+      paymentUpdates.push(body);
+      return new Response(null, { status: 204 });
+    }
+    if (table === "billing_plans" && method === "GET") {
+      return Response.json({ amount_kobo: 1_500_000, currency: "NGN", billing_interval: "monthly" });
+    }
+    if (table === "subscriptions" && method === "GET") {
+      return Response.json({
+        status: "pending", current_period_end: null, cancel_at_period_end: false, cancelled_at: null,
+      });
+    }
+    if (table === "subscriptions" && method === "PATCH") {
+      subscriptionUpdates.push(body);
+      return new Response(null, { status: 204 });
+    }
+    if (table === "scheduled_plan_changes" && method === "GET") {
+      return Response.json([]);
+    }
+    throw new Error(`Unexpected database request: ${method} ${table}`);
+  };
+
+  const eventBody = JSON.stringify({
+    event: "charge.success",
+    data: {
+      id: 987654, reference, amount: 1_500_000, currency: "NGN",
+      customer: { customer_code: "CUS_test_123" },
+      subscription: { subscription_code: "SUB_test_123", next_payment_date: nextPaymentDate },
+    },
+  });
+  const timestamp = Math.floor(Date.now() / 1000);
+  const signature = await hmacSha512Hex(webhookSecret, `${timestamp}.${eventBody}`);
+  const response = await handlePaystackWebhook(new Request("https://njs.test/api/billing/webhook", {
+    method: "POST",
+    headers: { "paystack-signature": `t=${timestamp},v1=unit-key:${signature}` },
+    body: eventBody,
+  }), {
+    SUPABASE_URL: "https://unit.supabase.co",
+    SUPABASE_SECRET_KEY: "unit-service-secret",
+    PAYSTACK_SECRET_KEY: "sk_test_unit",
+    PAYSTACK_WEBHOOK_SECRET: webhookSecret,
+  });
+
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { success: true });
+  assert.equal(paymentUpdates.length, 1);
+  assert.equal(paymentUpdates[0].status, "success");
+  assert.equal(paymentUpdates[0].gateway_transaction_id, "987654");
+  assert.equal(subscriptionUpdates.length, 1);
+  assert.equal(subscriptionUpdates[0].status, "active");
+  assert.equal(subscriptionUpdates[0].current_period_start, paidAt);
+  assert.equal(subscriptionUpdates[0].current_period_end, nextPaymentDate);
+  assert.equal(subscriptionUpdates[0].paystack_customer_code, "CUS_test_123");
+  assert.equal(subscriptionUpdates[0].paystack_subscription_code, "SUB_test_123");
+  assert.equal(subscriptionUpdates[0].authorization_signature, "AUTH_test_authorization");
+  assert.equal(eventUpdates.length, 1);
+  assert.equal(eventUpdates[0].processed, true);
+});
