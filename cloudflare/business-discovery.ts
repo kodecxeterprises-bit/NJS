@@ -122,17 +122,6 @@ out center tags 40;`;
     throw new Error(`OpenStreetMap search failed: all Overpass endpoints were unavailable. ${failures.join('; ')}`);
   }
 
-  const payload = await response.json() as {
-    elements?: Array<{
-      type?: string;
-      id?: number;
-      lat?: number;
-      lon?: number;
-      center?: { lat?: number; lon?: number };
-      tags?: Record<string, string>;
-    }>;
-  };
-
   const results = (payload.elements ?? []).flatMap((element) => {
     const tags = element.tags ?? {};
     const businessName = tags.name?.trim();
