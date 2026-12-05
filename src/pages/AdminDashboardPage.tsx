@@ -13,7 +13,7 @@ type Section =
   | "Overview" | "Users" | "Businesses" | "Messages" | "Connections"
   | "Support Inbox" | "Verifications" | "Reports & Moderation"
   | "Discovery & Content" | "Analytics" | "Activity Logs"
-  | "Security & Permissions" | "Platform Settings";
+  | "Security & Permissions" | "Platform Settings" | "Billing Diagnostics";
 
 type TicketStatus = "open" | "in_progress" | "waiting_on_user" | "resolved" | "closed";
 type TicketPriority = "low" | "normal" | "high" | "urgent";
@@ -98,6 +98,7 @@ const sections: { name: Section; icon: string; group: string }[] = [
   { name: "Activity Logs", icon: "history", group: "INSIGHTS" },
   { name: "Security & Permissions", icon: "security", group: "SYSTEM" },
   { name: "Platform Settings", icon: "settings", group: "SYSTEM" },
+  { name: "Billing Diagnostics", icon: "payments", group: "SYSTEM" },
 ];
 
 const statusLabels: Record<TicketStatus, string> = {
@@ -187,6 +188,8 @@ export default function AdminDashboardPage({ onNavigate }: AdminDashboardPagePro
   const [actionLoading, setActionLoading] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [billingDiagnostics, setBillingDiagnostics] = useState<any>(null);
+  const [billingDiagnosticsLoading, setBillingDiagnosticsLoading] = useState(false);
 
   const request = useCallback(async (url: string, options?: RequestInit) => {
     if (apiFetch) return apiFetch(url, options);
@@ -201,6 +204,24 @@ export default function AdminDashboardPage({ onNavigate }: AdminDashboardPagePro
       message.includes("403") ||
       message.includes("401")
     ) setAuthorized(false);
+  };
+
+  const runBillingDiagnostics = async () => {
+    setBillingDiagnosticsLoading(true);
+    setBillingDiagnostics(null);
+    setError("");
+    setNotice("");
+    try {
+      const result = await request("/api/billing/diagnostics", { method: "GET" });
+      setBillingDiagnostics(result);
+      setNotice(result.success
+        ? "Paystack configuration checks passed. A signed webhook delivery test is still required."
+        : "Diagnostics completed. Review the checks marked as needing attention.");
+    } catch (err: any) {
+      handleError(err);
+    } finally {
+      setBillingDiagnosticsLoading(false);
+    }
   };
 
   const loadOverview = useCallback(async () => {
@@ -1103,12 +1124,85 @@ export default function AdminDashboardPage({ onNavigate }: AdminDashboardPagePro
             </section>
           )}
 
+          {activeSection === "Billing Diagnostics" && (
+            <section className="space-y-5">
+              <div className="bg-[#14141d] border border-white/5 rounded-2xl p-5 sm:p-7">
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+                  <div>
+                    <p className="text-xs uppercase tracking-wider text-indigo-400 font-semibold">Payments · Paystack Live</p>
+                    <h2 className="text-xl font-bold mt-2">Billing diagnostics</h2>
+                    <p className="text-sm text-zinc-400 mt-2 max-w-2xl">Run safe, read-only checks against your configured Paystack account. This does not create a charge or make a payment.</p>
+                  </div>
+                  <button onClick={runBillingDiagnostics} disabled={billingDiagnosticsLoading} className="px-5 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-sm font-semibold disabled:opacity-50 shrink-0">
+                    {billingDiagnosticsLoading ? "Checking Paystack..." : "Run diagnostics"}
+                  </button>
+                </div>
+                {!billingDiagnostics && !billingDiagnosticsLoading && (
+                  <p className="text-sm text-zinc-500 mt-6">No diagnostic run yet. Tap the button to check the Live API key, webhook signing-secret configuration, and all four subscription plans.</p>
+                )}
+                {billingDiagnosticsLoading && <p className="text-sm text-zinc-400 mt-6">Contacting Paystack and checking plan configuration…</p>}
+                {billingDiagnostics && (
+                  <div className="mt-6 space-y-5">
+                    <div className="flex flex-wrap items-center gap-3">
+                      <span className={`px-3 py-1.5 rounded-full text-xs font-semibold ${billingDiagnostics.success ? "bg-emerald-500/10 text-emerald-400" : "bg-amber-500/10 text-amber-300"}`}>
+                        {billingDiagnostics.success ? "All configuration checks passed" : "Attention required"}
+                      </span>
+                      <span className="text-xs text-zinc-400">Detected mode: {(billingDiagnostics.mode || "unknown").toUpperCase()}</span>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      {[
+                        ["Paystack secret key configured", billingDiagnostics.checks?.apiKeyConfigured],
+                        ["Live mode enabled", billingDiagnostics.checks?.liveMode],
+                        ["Webhook signing secret configured", billingDiagnostics.checks?.webhookSigningSecretConfigured],
+                        ["All subscription plans valid", billingDiagnostics.checks?.allPlansValid],
+                      ].map(([label, passed]: any) => (
+                        <div key={label} className="flex items-center justify-between gap-3 rounded-xl bg-[#09090f] border border-white/5 p-4">
+                          <span className="text-sm text-zinc-300">{label}</span>
+                          <span className={`text-xs font-semibold ${passed ? "text-emerald-400" : "text-red-400"}`}>{passed ? "PASS" : "CHECK"}</span>
+                        </div>
+                      ))}
+                    </div>
+                    <div>
+                      <h3 className="text-sm font-semibold mb-3">Subscription plan verification</h3>
+                      <div className="space-y-2">
+                        {(billingDiagnostics.plans || []).map((plan: any) => (
+                          <div key={plan.planCode} className="rounded-xl bg-[#09090f] border border-white/5 p-4">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="text-sm font-medium text-white">{String(plan.planCode || "").replaceAll("_", " ")}</span>
+                              <span className={`text-xs font-semibold ${plan.success ? "text-emerald-400" : "text-red-400"}`}>{plan.success ? "VALID" : "NEEDS ATTENTION"}</span>
+                            </div>
+                            <p className="text-[11px] text-zinc-500 mt-1 break-all">{plan.paystackPlanCode}</p>
+                            <div className="flex flex-wrap gap-x-4 gap-y-1 mt-3 text-xs text-zinc-400">
+                              {[
+                                ["Found", plan.checks?.found],
+                                ["Amount", plan.checks?.amountMatches],
+                                ["Currency", plan.checks?.currencyMatches],
+                                ["Billing interval", plan.checks?.intervalMatches],
+                                ["Active", plan.checks?.active],
+                              ].map(([label, passed]: any) => <span key={label} className={passed ? "text-emerald-400" : "text-red-400"}>{label}: {passed ? "OK" : "Check"}</span>)}
+                            </div>
+                            {plan.error && <p className="text-xs text-red-400 mt-2">{plan.error}</p>}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="rounded-xl border border-amber-500/20 bg-amber-500/5 p-4">
+                      <p className="text-sm font-semibold text-amber-200">Webhook delivery is not tested here</p>
+                      <p className="text-xs text-zinc-400 mt-1">{billingDiagnostics.webhook?.note || "This check confirms configuration only. A signed webhook ping is still needed to verify actual delivery and signature validation."}</p>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </section>
+          )}
+
           {![
             "Overview",
             "Users",
             "Businesses",
             "Verifications",
             "Support Inbox",
+            "Billing Diagnostics",
           ].includes(activeSection) && (
             <section className="bg-[#14141d] border border-white/5 rounded-2xl p-8 text-center">
               <span className="material-symbols-outlined text-5xl text-zinc-700">
