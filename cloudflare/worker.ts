@@ -164,6 +164,29 @@ function searchableText(value: unknown): string {
   return "";
 }
 
+async function handleLaunchPromoStatus(request: Request, env: Env) {
+  if (request.method !== "GET") return json({ error: "Method not allowed" }, 405);
+  const { data, error } = await getSupabase(env)
+    .from("njs_launch_promo_campaign")
+    .select("starts_at, max_claims, claimed_count")
+    .eq("id", true)
+    .maybeSingle();
+  if (error || !data) {
+    console.error("Launch promotion status lookup failed:", error?.message);
+    return json({ error: "Launch promotion status is temporarily unavailable." }, 503);
+  }
+  const claimedCount = Number(data.claimed_count) || 0;
+  const maxClaims = Number(data.max_claims) || 50;
+  return json({
+    success: true,
+    active: claimedCount < maxClaims,
+    claimedCount,
+    maxClaims,
+    slotsRemaining: Math.max(0, maxClaims - claimedCount),
+    startsAt: data.starts_at,
+  });
+}
+
 async function handleAuthMe(request: Request, env: Env) {
   if (request.method !== "GET") {
     return json({ error: "Method not allowed" }, 405);
@@ -882,7 +905,7 @@ export default {
         return await handlePaystackWebhook(request, env);
       }
 
-      if (url.pathname === "/api/billing/diagnostics") {
+      if (url.pathname === "/api/billing/promo-status") {\n        return await handleLaunchPromoStatus(request, env);\n      }\n\n      if (url.pathname === "/api/billing/diagnostics") {
         return await diagnosePaystack(request, env);
       }
 
