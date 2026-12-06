@@ -683,6 +683,24 @@ export async function processQueuedSupportInvestigations(env: EngineerEnv, batch
         })));
         if (actionError) throw new Error("Could not save proposed engineering actions.");
       }
+      // Keep administrators informed without exposing internal diagnostics to customers.
+      try {
+        const { data: adminPage } = await supabase.auth.admin.listUsers({ page: 1, perPage: 100 });
+        const adminIds = (adminPage?.users ?? [])
+          .filter((user) => user.app_metadata?.role === "admin")
+          .map((user) => user.id);
+        if (adminIds.length) {
+          await supabase.from("notifications").insert(adminIds.map((userId) => ({
+            user_id: userId,
+            type: "autonomous_engineer_alert",
+            title: status === "approval_required" ? "Support issue needs engineering approval" : "Support engineering investigation completed",
+            message: (String(parsed.summary).trim() + " Review the investigation in Autonomous Engineer.").slice(0, 500),
+            link: "/admin/autonomous-engineer",
+          })));
+        }
+      } catch (notificationError) {
+        console.warn("[NJS Autonomous Engineer] Admin notification could not be delivered:", notificationError instanceof Error ? notificationError.message : "unknown error");
+      }
       results.push({ runId: candidate.id, status });
     } catch (error) {
       const message = error instanceof Error ? error.message : "Support investigation failed.";
