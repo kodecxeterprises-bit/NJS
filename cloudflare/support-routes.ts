@@ -1,5 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
 import { maybeAutoReplySupportTicket, requestHumanSupport } from "./support-ai";
+import { investigateSupportTicket } from "./autonomous-engineer";
 
 interface SupportEnv {
   SUPABASE_URL: string;
@@ -7,6 +8,11 @@ interface SupportEnv {
   GEMINI_API_KEY?: string;
   OPENAI_API_KEY?: string;
   OPENAI_MODEL?: string;
+  NJS_GITHUB_REPOSITORY?: string;
+  NJS_GITHUB_BRANCH?: string;
+  NJS_GITHUB_ACTIONS_TOKEN?: string;
+  NJS_CLOUDFLARE_API_TOKEN?: string;
+  NJS_CLOUDFLARE_ACCOUNT_ID?: string;
 }
 
 const json = (data: unknown, status = 200) =>
@@ -702,6 +708,20 @@ export async function handleCustomerSupportReply(
     category: ticket.category,
     support_mode: ticket.support_mode ?? "ai",
   }, outcome.reply);
+
+  // Technical customer reports enter the engineering investigation queue.
+  // Failure to investigate must never prevent the customer's support reply.
+  try {
+    await investigateSupportTicket(env, {
+      ticketId: ticket.id,
+      userId: user.id,
+      subject: ticket.subject,
+      category: ticket.category,
+      message: outcome.reply.message,
+    });
+  } catch (error) {
+    console.error("[NJS Support] Engineering investigation could not be started:", error instanceof Error ? error.message : "unknown error");
+  }
 
   await assignWaitingSupportTickets(supabase, ticketId);
 
