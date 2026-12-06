@@ -1032,6 +1032,9 @@ export default function AdminDashboardPage({ onNavigate }: AdminDashboardPagePro
                           </span>
                           <span className="text-[10px] text-zinc-600">{formatDate(ticket.created_at)}</span>
                         </div>
+                        <p className="text-[10px] text-indigo-300 mt-2 font-semibold">
+                          {ticket.support_mode === "human_requested" ? "Human requested" : ticket.support_mode === "human" ? "Human agent" : "Gemini AI support"}
+                        </p>
                       </button>
                     ))}
                   </div>
