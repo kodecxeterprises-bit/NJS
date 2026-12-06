@@ -693,6 +693,17 @@ export async function processQueuedSupportInvestigations(env: EngineerEnv, batch
           payload: repair,
         };
         recommendations.push(repairAction);
+      } else if (["sensitive_category_requires_manual_review", "sensitive_issue_requires_manual_review"].includes(repair.reason)) {
+        recommendations.push({
+          actionType: "other",
+          title: "Sensitive issue requires human review",
+          description: "No code patch was generated because this report involves authentication, billing, permissions, secrets, or customer data. Review the diagnosis manually; no automated change will run.",
+          riskLevel: "high",
+          status: "approval_required",
+          requiresApproval: true,
+          approvalReason: "Sensitive production areas are excluded from autonomous code repair.",
+          payload: {},
+        });
       } else if (repair.reason && repair.reason !== "no_safe_repair_identified") {
         recommendations.push({
           actionType: "diagnostic",
