@@ -94,6 +94,10 @@ export async function createSupportRepairPullRequest(
   if (["billing", "account"].includes(input.category)) {
     return { created: false, reason: "sensitive_category_requires_manual_review" };
   }
+  const sensitiveIssue = /\\b(authentication|authorization|auth|login|log[- ]?in|password|passcode|otp|session|token|permission|role|rls|billing|paystack|payment|secret|credential|customer data|personal data|account recovery)\\b/i;
+  if (sensitiveIssue.test(input.task + " " + input.summary + " " + input.diagnosis)) {
+    return { created: false, reason: "sensitive_issue_requires_manual_review" };
+  }
   if (!owner || !name || extra) throw new Error("Invalid NJS GitHub repository configuration.");
   const base = DEFAULT_BASE;
   const token = env.NJS_GITHUB_ACTIONS_TOKEN?.trim();
