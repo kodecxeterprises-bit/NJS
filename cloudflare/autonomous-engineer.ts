@@ -875,7 +875,7 @@ export async function handleAutonomousEngineer(request: Request, env: EngineerEn
     }
   }
 
-  const task = typeof body?.task === "string" ? body.task.trim().slice(0, 4000) : "";
+  const task = typeof body?.task === "string" ? sanitizeSupportEvidence(body.task.trim()).slice(0, 4000) : "";
   if (task.length < 10) return json({ error: "Describe the issue in at least 10 characters." }, 400);
 
   const title = task.split(/[.!?\n]/)[0].trim().slice(0, 160) || "Engineering investigation";
