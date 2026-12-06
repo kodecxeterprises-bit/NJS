@@ -481,6 +481,19 @@ export async function handleCreateSupportTicket(
     support_mode: ticket.support_mode ?? "ai",
   }, initialReply.reply);
 
+  // Persist technical reports for the background engineering queue; never delay ticket creation.
+  try {
+    await investigateSupportTicket(env, {
+      ticketId: ticket.id,
+      userId: user.id,
+      subject: ticket.subject,
+      category: ticket.category,
+      message: initialReply.reply.message,
+    });
+  } catch (error) {
+    console.error("[NJS Support] Engineering investigation could not be queued:", error instanceof Error ? error.message : "unknown error");
+  }
+
   await assignWaitingSupportTickets(supabase, ticket.id);
 
   const timestampSynced = await finalizeReplyTimestamp(
