@@ -9,6 +9,7 @@ import {
   handleCustomerSupportHandoff,
   handleAdminSupportGet,
   handleAdminSupportPost,
+  handleAdminSupportAgents,
 } from "./support-routes";
 import {
   handleAdminOverview,
@@ -1024,6 +1025,11 @@ export default {
         }
 
         return json({ error: "Method not allowed." }, 405);
+      }
+
+      // Live support-agent presence and availability
+      if (url.pathname === "/api/admin/support/agents") {
+        return await handleAdminSupportAgents(request, env);
       }
 
       // Admin support inbox
