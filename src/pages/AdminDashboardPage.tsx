@@ -1069,7 +1069,7 @@ export default function AdminDashboardPage({ onNavigate }: AdminDashboardPagePro
                           </div>
 
                           <div className="flex flex-wrap gap-2">
-                            {selectedTicket.support_mode !== "human" ? (
+                            {selectedTicket.support_mode !== "human" && (
                               <button
                                 type="button"
                                 onClick={() => updateSupportMode("human")}
@@ -1078,7 +1078,8 @@ export default function AdminDashboardPage({ onNavigate }: AdminDashboardPagePro
                               >
                                 {actionLoading === `support:${selectedTicket.id}` ? "Updating..." : "Take over"}
                               </button>
-                            ) : (
+                            )}
+                            {selectedTicket.support_mode !== "ai" && (
                               <button
                                 type="button"
                                 onClick={() => updateSupportMode("ai")}
