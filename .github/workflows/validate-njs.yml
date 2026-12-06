@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches:
-      - codex/supabase-auth-migration
+      - codex/njs-autonomous-engineer
     paths:
       - "cloudflare/**"
       - "src/**"
@@ -27,7 +27,7 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
         with:
-          ref: codex/supabase-auth-migration
+          ref: codex/njs-autonomous-engineer
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -67,7 +67,7 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
         with:
-          ref: codex/supabase-auth-migration
+          ref: codex/njs-autonomous-engineer
 
       - name: Download Overture index artifact
         uses: actions/download-artifact@v4
