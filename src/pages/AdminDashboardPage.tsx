@@ -36,6 +36,14 @@ interface Ticket {
   assigned_agent_id?: string | null;
 }
 
+interface SupportAgent {
+  agent_id: string;
+  name: string;
+  presence_status: "available" | "away" | "offline";
+  last_seen_at: string;
+  is_online: boolean;
+}
+
 interface Reply {
   id: string;
   message: string;
@@ -193,6 +201,10 @@ export default function AdminDashboardPage({ onNavigate }: AdminDashboardPagePro
   const [notice, setNotice] = useState("");
   const [billingDiagnostics, setBillingDiagnostics] = useState<any>(null);
   const [billingDiagnosticsLoading, setBillingDiagnosticsLoading] = useState(false);
+  const [agentPresence, setAgentPresence] = useState<"available" | "away">("away");
+  const [supportAgents, setSupportAgents] = useState<SupportAgent[]>([]);
+  const [agentPresenceLoading, setAgentPresenceLoading] = useState(true);
+  const [agentPresenceError, setAgentPresenceError] = useState("");
 
   const request = useCallback(async (url: string, options?: RequestInit) => {
     if (apiFetch) return apiFetch(url, options);
@@ -296,6 +308,32 @@ export default function AdminDashboardPage({ onNavigate }: AdminDashboardPagePro
       selectedTicketIdRef.current = null;
     };
   }, []);
+
+  useEffect(() => {
+    let active = true;
+    const heartbeat = async () => {
+      try {
+        const data = await request("/api/admin/support/agents", {
+          method: "POST",
+          body: JSON.stringify({ presenceStatus: agentPresence }),
+        });
+        if (!active) return;
+        setSupportAgents(data.agents || []);
+        setAgentPresenceError("");
+      } catch (err: any) {
+        if (active) setAgentPresenceError(err?.message || "Agent presence could not be updated.");
+      } finally {
+        if (active) setAgentPresenceLoading(false);
+      }
+    };
+
+    void heartbeat();
+    const interval = window.setInterval(heartbeat, 25_000);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+    };
+  }, [request, agentPresence]);
 
   const loadTicketDetails = async (ticket: Ticket) => {
     selectedTicketIdRef.current = ticket.id;
@@ -963,6 +1001,71 @@ export default function AdminDashboardPage({ onNavigate }: AdminDashboardPagePro
               <div>
                 <h1 className="text-2xl font-bold">Support inbox</h1>
                 <p className="text-sm text-zinc-500 mt-1">Review tickets, reply to users and manage support status.</p>
+              </div>
+
+              <div className="grid grid-cols-1 xl:grid-cols-[minmax(260px,0.8fr)_minmax(0,1.2fr)] gap-4">
+                <div className="bg-[#14141d] border border-white/5 rounded-2xl p-5">
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
+                      <p className="text-xs uppercase tracking-wider text-zinc-500">Your availability</p>
+                      <h3 className="font-semibold mt-1">Support agent status</h3>
+                    </div>
+                    <span className={`w-2.5 h-2.5 rounded-full ${agentPresence === "available" ? "bg-emerald-400" : "bg-amber-400"}`} />
+                  </div>
+                  <p className="text-xs text-zinc-500 mt-2">
+                    {agentPresence === "available" ? "You're online and can receive support tickets." : "You're marked away and won't be counted as available."}
+                  </p>
+                  <div className="flex gap-2 mt-4">
+                    <button
+                      type="button"
+                      onClick={() => { setAgentPresence("available"); setAgentPresenceLoading(true); }}
+                      disabled={agentPresence === "available" && agentPresenceLoading}
+                      className={`flex-1 rounded-lg px-3 py-2 text-xs font-semibold ${agentPresence === "available" ? "bg-emerald-500/15 text-emerald-300 border border-emerald-500/30" : "bg-white/5 text-zinc-300 hover:bg-white/10"}`}
+                    >
+                      Available
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { setAgentPresence("away"); setAgentPresenceLoading(true); }}
+                      disabled={agentPresence === "away" && agentPresenceLoading}
+                      className={`flex-1 rounded-lg px-3 py-2 text-xs font-semibold ${agentPresence === "away" ? "bg-amber-500/15 text-amber-300 border border-amber-500/30" : "bg-white/5 text-zinc-300 hover:bg-white/10"}`}
+                    >
+                      Away
+                    </button>
+                  </div>
+                  {agentPresenceLoading && <p className="text-[11px] text-zinc-500 mt-2">Updating presence…</p>}
+                  {agentPresenceError && <p className="text-[11px] text-red-400 mt-2">{agentPresenceError}</p>}
+                </div>
+
+                <div className="bg-[#14141d] border border-white/5 rounded-2xl p-5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+                    <div>
+                      <p className="text-xs uppercase tracking-wider text-zinc-500">Team status</p>
+                      <h3 className="font-semibold mt-1">Live support agents</h3>
+                    </div>
+                    <span className="text-xs rounded-full bg-emerald-500/10 text-emerald-300 px-3 py-1.5">
+                      {supportAgents.filter((agent) => agent.presence_status === "available").length} available
+                    </span>
+                  </div>
+                  {supportAgents.length === 0 ? (
+                    <p className="text-sm text-zinc-500">No support agents have checked in yet.</p>
+                  ) : (
+                    <div className="flex flex-wrap gap-2">
+                      {supportAgents.map((agent) => (
+                        <div key={agent.agent_id} className="flex items-center gap-2 rounded-xl bg-white/[0.04] border border-white/5 px-3 py-2">
+                          <span className={`w-2 h-2 rounded-full ${agent.presence_status === "available" ? "bg-emerald-400" : agent.presence_status === "away" ? "bg-amber-400" : "bg-zinc-500"}`} />
+                          <div>
+                            <p className="text-xs font-medium text-zinc-200">{agent.name}</p>
+                            <p className="text-[10px] text-zinc-500">
+                              {agent.presence_status === "available" ? "Available" : agent.presence_status === "away" ? "Away" : `Offline · ${formatDate(agent.last_seen_at)}`}
+                            </p>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  <p className="text-[10px] text-zinc-600 mt-3">Presence refreshes every 25 seconds. Agents are marked offline after 90 seconds without a heartbeat.</p>
+                </div>
               </div>
 
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
