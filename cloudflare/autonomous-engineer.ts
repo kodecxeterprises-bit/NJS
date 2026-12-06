@@ -40,6 +40,50 @@ function database(env: EngineerEnv) {
   });
 }
 
+async function verifyGitHubWriteAccess(env: EngineerEnv) {
+  const token = env.NJS_GITHUB_ACTIONS_TOKEN?.trim();
+  const repository = env.NJS_GITHUB_REPOSITORY?.trim() || REPOSITORY_DEFAULT;
+  const [owner, name, extra] = repository.split("/");
+  if (!token) return { configured: false, authenticated: false, writeAccess: false, reason: "github_token_missing" };
+  if (!owner || !name || extra) return { configured: true, authenticated: false, writeAccess: false, reason: "invalid_repository_configuration" };
+
+  try {
+    const response = await fetch(`https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}`, {
+      headers: {
+        Accept: "application/vnd.github+json",
+        Authorization: `Bearer ${token}`,
+        "User-Agent": "NJS-Autonomous-Engineer",
+        "X-GitHub-Api-Version": "2022-11-28",
+      },
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!response.ok) {
+      return {
+        configured: true,
+        authenticated: response.status !== 401,
+        writeAccess: false,
+        httpStatus: response.status,
+        reason: response.status === 401 ? "github_token_rejected" : response.status === 403 ? "github_permission_denied" : response.status === 404 ? "repository_not_found_or_not_accessible" : "github_api_unavailable",
+      };
+    }
+    const body = await response.json() as { permissions?: { pull?: boolean; push?: boolean; admin?: boolean; maintain?: boolean } };
+    const permissions = body.permissions ?? {};
+    return {
+      configured: true,
+      authenticated: true,
+      writeAccess: permissions.push === true,
+      permissions: {
+        contentsWrite: permissions.push === true,
+        repositoryAdmin: permissions.admin === true,
+        repositoryMaintain: permissions.maintain === true,
+      },
+      reason: permissions.push === true ? "repository_write_access_confirmed" : "repository_write_access_not_confirmed",
+    };
+  } catch {
+    return { configured: true, authenticated: false, writeAccess: false, reason: "github_api_unreachable" };
+  }
+}
+
 async function requireAdmin(request: Request, env: EngineerEnv) {
   const token = request.headers.get("Authorization")?.replace(/^Bearer\s+/i, "").trim();
   if (!token) return { error: "Not authenticated.", status: 401 as const };
@@ -509,12 +553,13 @@ export async function handleAutonomousEngineer(request: Request, env: EngineerEn
       : { data: [], error: null };
     if (actionError) return json({ error: "Could not load proposed actions." }, 500);
 
+    const githubAccess = await verifyGitHubWriteAccess(env);
     return json({
       success: true,
       mode: "selective",
       integrations: {
         gemini: Boolean(env.GEMINI_API_KEY?.trim()),
-        github: true,
+        github: { connected: githubAccess.authenticated, writeAccess: githubAccess.writeAccess, reason: githubAccess.reason, permissions: githubAccess.permissions ?? null },
         cloudflareLogs: Boolean(env.NJS_CLOUDFLARE_API_TOKEN?.trim() && env.NJS_CLOUDFLARE_ACCOUNT_ID?.trim()),
         supabase: true,
       },
