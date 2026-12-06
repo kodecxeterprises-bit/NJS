@@ -664,13 +664,19 @@ export async function processQueuedSupportInvestigations(env: EngineerEnv, batch
         : [];
       // Server-side path policy, not the model, decides whether a repair can auto-merge.
       const category = String(candidate.task ?? "").match(/Category: ([^\\n]+)/)?.[1] ?? "technical";
-      const repair = await createSupportRepairPullRequest(env, {
-        runId: candidate.id,
-        category,
-        task: String(candidate.task ?? ""),
-        summary: String(parsed.summary),
-        diagnosis: String(parsed.diagnosis),
-      });
+      let repair: any;
+      try {
+        repair = await createSupportRepairPullRequest(env, {
+          runId: candidate.id,
+          category,
+          task: String(candidate.task ?? ""),
+          summary: String(parsed.summary),
+          diagnosis: String(parsed.diagnosis),
+        });
+      } catch (repairError) {
+        console.error("[NJS Autonomous Engineer] GitHub repair generation failed:", repairError instanceof Error ? repairError.message : "unknown error");
+        repair = { created: false, reason: "github_repair_generation_failed" };
+      }
       recommendations = recommendations.filter((item: any) => item.actionType !== "create_pull_request");
       let repairAction: any = null;
       if (repair.created) {
@@ -804,10 +810,6 @@ export async function handleAutonomousEngineer(request: Request, env: EngineerEn
   }
 
   if (request.method !== "POST") return json({ error: "Method not allowed." }, 405);
-  if (!env.GEMINI_API_KEY?.trim() && !env.OPENAI_API_KEY?.trim()) {
-    return json({ error: "Configure GEMINI_API_KEY (or the existing OpenAI fallback) before running the engineer." }, 503);
-  }
-
   let body: any;
   try {
     body = await request.json();
@@ -845,6 +847,10 @@ export async function handleAutonomousEngineer(request: Request, env: EngineerEn
       }).eq("id", action.run_id);
     }
     return json({ success: true, status: approved ? "approved" : "rejected", message: approved ? "Repair approved. The background engineer will merge it after all checks pass and then start deployment." : "Repair rejected. No merge or deployment will occur." });
+  }
+
+  if (!env.GEMINI_API_KEY?.trim() && !env.OPENAI_API_KEY?.trim()) {
+    return json({ error: "Configure GEMINI_API_KEY (or the existing OpenAI fallback) before running the engineer." }, 503);
   }
 
   if (body?.action === "test-monitoring") {
@@ -920,13 +926,19 @@ export async function handleAutonomousEngineer(request: Request, env: EngineerEn
     let recommendations = Array.isArray(parsed.recommendations)
       ? parsed.recommendations.map(normalizeRecommendation).filter(Boolean).slice(0, 6)
       : [];
-    const repair = await createSupportRepairPullRequest(env, {
-      runId: run.id,
-      category: "technical",
-      task,
-      summary: String(parsed.summary),
-      diagnosis: String(parsed.diagnosis),
-    });
+    let repair: any;
+    try {
+      repair = await createSupportRepairPullRequest(env, {
+        runId: run.id,
+        category: "technical",
+        task,
+        summary: String(parsed.summary),
+        diagnosis: String(parsed.diagnosis),
+      });
+    } catch (repairError) {
+      console.error("[NJS Autonomous Engineer] Manual GitHub repair generation failed:", repairError instanceof Error ? repairError.message : "unknown error");
+      repair = { created: false, reason: "github_repair_generation_failed" };
+    }
     recommendations = recommendations.filter((item: any) => item.actionType !== "create_pull_request");
     if (repair.created) {
       const requiresApproval = repair.autoMergeEligible !== true;
