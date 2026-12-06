@@ -1,5 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
 import { handleAppApi } from "./app-routes";
+import { handleAutonomousEngineer } from "./autonomous-engineer";
 
 import {
   handleCreateSupportTicket,
@@ -959,7 +960,7 @@ export default {
         return await handleConnectionRespond(request, env);
       }
 
-      // Customer Support Desk: ticket creation, inbox, conversation and replies.
+      if (url.pathname === "/api/admin/autonomous-engineer") {\n        return await handleAutonomousEngineer(request, env);\n      }\n\n      // Customer Support Desk: ticket creation, inbox, conversation and replies.
       // Keep the collection route ahead of the parameterized ticket routes.
       if (url.pathname === "/api/support/tickets") {
         if (request.method === "POST") {
