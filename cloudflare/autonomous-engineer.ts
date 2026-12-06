@@ -131,7 +131,7 @@ function extractJson(raw: string) {
   }
 }
 
-function normalizeRecommendation(item: any) {
+export function normalizeRecommendation(item: any) {
   const actionType = ACTION_TYPES.includes(item?.actionType) ? item.actionType : "other";
   const riskLevel = RISK_LEVELS.includes(item?.riskLevel) ? item.riskLevel : "unknown";
   const title = String(item?.title ?? "Review recommended action").trim().slice(0, 160);
