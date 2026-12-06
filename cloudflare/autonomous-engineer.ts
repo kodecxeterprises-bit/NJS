@@ -309,7 +309,7 @@ export async function runScheduledAutonomousMonitoring(env: EngineerEnv, options
       console.error("[NJS Autonomous Engineer] Support queue processing failed:", error instanceof Error ? error.message : "unknown error");
     }
     try {
-      const repairResult = await advanceApprovedRepairActions(env, supabase, 3);
+      const repairResult = await advanceApprovedRepairActions(env, supabase, 1);
       if (repairResult.processed) console.log("[NJS Autonomous Engineer] Repair pipeline advanced:", repairResult.results);
     } catch (error) {
       console.error("[NJS Autonomous Engineer] Repair pipeline processing failed:", error instanceof Error ? error.message : "unknown error");
