@@ -32,6 +32,8 @@ interface Ticket {
   company?: string;
   created_at: string;
   updated_at?: string;
+  support_mode?: "ai" | "human" | "human_requested";
+  assigned_agent_id?: string | null;
 }
 
 interface Reply {
@@ -39,6 +41,7 @@ interface Reply {
   message: string;
   sender_id?: string | null;
   sender_name?: string;
+  is_admin?: boolean;
   created_at: string;
 }
 
@@ -367,6 +370,28 @@ export default function AdminDashboardPage({ onNavigate }: AdminDashboardPagePro
           return remaining;
         });
       }
+    }
+  };
+
+  const updateSupportMode = async (mode: "human" | "ai") => {
+    if (!selectedTicket) return;
+    const ticket = selectedTicket;
+    setActionLoading(`support:${ticket.id}`);
+    setError("");
+    setNotice("");
+    try {
+      const data = await request("/api/admin/support", {
+        method: "POST",
+        body: JSON.stringify({ ticketId: ticket.id, action: mode === "human" ? "takeover" : "resume_ai" }),
+      });
+      setSelectedTicket(data.ticket || { ...ticket, support_mode: mode });
+      setNotice(data.message || "Support assignment updated.");
+      await loadTickets();
+      await loadTicketDetails({ ...ticket, support_mode: mode });
+    } catch (err) {
+      handleError(err);
+    } finally {
+      setActionLoading("");
     }
   };
 
@@ -1031,9 +1056,35 @@ export default function AdminDashboardPage({ onNavigate }: AdminDashboardPagePro
                             <p className="text-xs text-zinc-500 mt-2">
                               {selectedTicket.requester_name || "User"} · {selectedTicket.requester_email || "No email"} · {formatDate(selectedTicket.created_at)}
                             </p>
+                            <p className="text-xs text-indigo-300 mt-2 font-semibold">
+                              {selectedTicket.support_mode === "human_requested"
+                                ? "Human agent requested — awaiting takeover"
+                                : selectedTicket.support_mode === "human"
+                                  ? "Human agent has taken over"
+                                  : "Gemini AI is handling this ticket"}
+                            </p>
                           </div>
 
-                          <div className="flex gap-2">
+                          <div className="flex flex-wrap gap-2">
+                            {selectedTicket.support_mode !== "human" ? (
+                              <button
+                                type="button"
+                                onClick={() => updateSupportMode("human")}
+                                disabled={actionLoading === `support:${selectedTicket.id}`}
+                                className="px-3 py-2 rounded-lg text-xs font-semibold bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50"
+                              >
+                                {actionLoading === `support:${selectedTicket.id}` ? "Updating..." : "Take over"}
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => updateSupportMode("ai")}
+                                disabled={actionLoading === `support:${selectedTicket.id}`}
+                                className="px-3 py-2 rounded-lg text-xs font-semibold bg-white/10 hover:bg-white/15 disabled:opacity-50"
+                              >
+                                {actionLoading === `support:${selectedTicket.id}` ? "Updating..." : "Return to Gemini"}
+                              </button>
+                            )}
                             <select
                               value={selectedTicket.status}
                               onChange={(event) => updateTicket("status", event.target.value)}
