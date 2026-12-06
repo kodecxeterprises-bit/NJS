@@ -299,7 +299,7 @@ export default function AdminDashboardPage({ onNavigate }: AdminDashboardPagePro
     setError("");
     setNotice("");
     try {
-      const result = await request("/api/admin/autonomous-engineer", {
+      await request("/api/admin/autonomous-engineer", {
         method: "POST",
         body: JSON.stringify({ task: engineerTask.trim() }),
       });
@@ -1493,6 +1493,7 @@ export default function AdminDashboardPage({ onNavigate }: AdminDashboardPagePro
             "Businesses",
             "Verifications",
             "Support Inbox",
+            "Autonomous Engineer",
             "Billing Diagnostics",
           ].includes(activeSection) && (
             <section className="bg-[#14141d] border border-white/5 rounded-2xl p-8 text-center">
