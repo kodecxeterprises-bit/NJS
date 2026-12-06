@@ -301,17 +301,19 @@ export async function runScheduledAutonomousMonitoring(env: EngineerEnv, options
   const supabase = database(env);
   const checkedAt = new Date().toISOString();
   console.log("[NJS Autonomous Engineer] Scheduled monitoring started:", checkedAt);
-  try {
-    const queueResult = await processQueuedSupportInvestigations(env, SUPPORT_INVESTIGATION_BATCH_SIZE);
-    if (queueResult.processed) console.log("[NJS Autonomous Engineer] Support queue batch processed:", queueResult.processed);
-  } catch (error) {
-    console.error("[NJS Autonomous Engineer] Support queue processing failed:", error instanceof Error ? error.message : "unknown error");
-  }
-  try {
-    const repairResult = await advanceApprovedRepairActions(env, supabase, 3);
-    if (repairResult.processed) console.log("[NJS Autonomous Engineer] Repair pipeline advanced:", repairResult.results);
-  } catch (error) {
-    console.error("[NJS Autonomous Engineer] Repair pipeline processing failed:", error instanceof Error ? error.message : "unknown error");
+  if (!options.testMode) {
+    try {
+      const queueResult = await processQueuedSupportInvestigations(env, SUPPORT_INVESTIGATION_BATCH_SIZE);
+      if (queueResult.processed) console.log("[NJS Autonomous Engineer] Support queue batch processed:", queueResult.processed);
+    } catch (error) {
+      console.error("[NJS Autonomous Engineer] Support queue processing failed:", error instanceof Error ? error.message : "unknown error");
+    }
+    try {
+      const repairResult = await advanceApprovedRepairActions(env, supabase, 3);
+      if (repairResult.processed) console.log("[NJS Autonomous Engineer] Repair pipeline advanced:", repairResult.results);
+    } catch (error) {
+      console.error("[NJS Autonomous Engineer] Repair pipeline processing failed:", error instanceof Error ? error.message : "unknown error");
+    }
   }
 
   const diagnostics = await collectDiagnostics(env, supabase, 15);
