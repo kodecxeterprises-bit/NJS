@@ -663,7 +663,8 @@ export async function processQueuedSupportInvestigations(env: EngineerEnv, batch
         ? parsed.recommendations.map(normalizeRecommendation).filter(Boolean).slice(0, 4)
         : [];
       // Server-side path policy, not the model, decides whether a repair can auto-merge.
-      const category = String(candidate.task ?? "").match(/Category: ([^\\n]+)/)?.[1] ?? "technical";
+      const categoryLine = String(candidate.task ?? "").split("\n").find((line) => line.startsWith("Category: "));
+      const category = categoryLine?.slice("Category: ".length).trim() || "technical";
       let repair: any;
       try {
         repair = await createSupportRepairPullRequest(env, {
