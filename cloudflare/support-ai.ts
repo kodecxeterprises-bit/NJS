@@ -90,6 +90,12 @@ export async function maybeAutoReplySupportTicket(
 ) {
   if (ticket.support_mode !== "ai") return { handled: false, mode: ticket.support_mode ?? "ai" };
 
+  const needsHuman = requiresHuman(ticket.category, customerReply.message);
+  if (!env.GEMINI_API_KEY?.trim() && !needsHuman) {
+    console.error("[NJS Support AI] GEMINI_API_KEY is not configured; automatic support replies are paused.");
+    return { handled: false, mode: "ai", unavailable: true };
+  }
+
   const { data: latestRows, error: historyError } = await db.from("support_replies")
     .select("id, sender_name, is_admin, message")
     .eq("ticket_id", ticket.id)
@@ -100,18 +106,13 @@ export async function maybeAutoReplySupportTicket(
     return { handled: false, mode: "ai" };
   }
 
-  if (requiresHuman(ticket.category, customerReply.message)) {
+  if (needsHuman) {
     const escalated = await requestHuman(
       db,
       ticket.id,
       "Thanks for contacting NJS Support. I've flagged this for a human support agent because it needs personal attention. A team member will follow up here. Please don't share passwords, one-time codes, or full payment-card details in this conversation.",
     );
     return { handled: escalated, mode: escalated ? "human_requested" : "ai" };
-  }
-
-  if (!env.GEMINI_API_KEY?.trim()) {
-    console.error("[NJS Support AI] GEMINI_API_KEY is not configured; automatic support replies are paused.");
-    return { handled: false, mode: "ai", unavailable: true };
   }
 
   const conversation = [...latestRows].reverse().map((item: any) => {
@@ -126,6 +127,9 @@ export async function maybeAutoReplySupportTicket(
     "",
     "Answer the customer's latest support message using only the reliable product facts below and the conversation history. Be warm, concise, practical, and honest.",
     "Reliable facts:",
+    "- New users create an account, verify their email, and complete the onboarding flow to set up a business profile.",
+    "- The app includes Dashboard, Discover, What I Need, Opportunities, Connections, Messages, Saved Leads, Notifications, Profile, Settings, Billing, and the NJS AI Assistant.",
+    "- Customers can open the Contact / Support Centre page to create a ticket, view replies, and request a human support agent.",
     "- NJS helps businesses discover one another, manage business profiles, discover opportunities and leads, connect, and exchange messages.",
     "- The NJS AI Assistant helps with sourcing briefs, business matching, profile drafts, lead discovery, and outreach drafts.",
     "- Subscription billing is handled through Paystack in Nigerian naira. Do not claim a payment succeeded, issue refunds, change plans, cancel subscriptions, or access account records.",
