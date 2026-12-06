@@ -109,7 +109,8 @@ const sections: { name: Section; icon: string; group: string }[] = [
   { name: "Activity Logs", icon: "history", group: "INSIGHTS" },
   { name: "Security & Permissions", icon: "security", group: "SYSTEM" },
   { name: "Platform Settings", icon: "settings", group: "SYSTEM" },
-  { name: "Autonomous Engineer", icon: "smart_toy", group: "SYSTEM" },\n  { name: "Billing Diagnostics", icon: "payments", group: "SYSTEM" },
+  { name: "Autonomous Engineer", icon: "smart_toy", group: "SYSTEM" },
+  { name: "Billing Diagnostics", icon: "payments", group: "SYSTEM" },
 ];
 
 const statusLabels: Record<TicketStatus, string> = {
@@ -204,7 +205,11 @@ export default function AdminDashboardPage({ onNavigate }: AdminDashboardPagePro
   const [agentPresence, setAgentPresence] = useState<"available" | "away">("away");
   const [supportAgents, setSupportAgents] = useState<SupportAgent[]>([]);
   const [agentPresenceLoading, setAgentPresenceLoading] = useState(true);
-  const [agentPresenceError, setAgentPresenceError] = useState("");\n  const [engineerTask, setEngineerTask] = useState("");\n  const [engineerRuns, setEngineerRuns] = useState<any[]>([]);\n  const [engineerLoading, setEngineerLoading] = useState(false);\n  const [engineerRunning, setEngineerRunning] = useState(false);
+  const [agentPresenceError, setAgentPresenceError] = useState("");
+  const [engineerTask, setEngineerTask] = useState("");
+  const [engineerRuns, setEngineerRuns] = useState<any[]>([]);
+  const [engineerLoading, setEngineerLoading] = useState(false);
+  const [engineerRunning, setEngineerRunning] = useState(false);
 
   const request = useCallback(async (url: string, options?: RequestInit) => {
     if (apiFetch) return apiFetch(url, options);
@@ -277,7 +282,38 @@ export default function AdminDashboardPage({ onNavigate }: AdminDashboardPagePro
     setAuthorized(true);
   }, [request, businessSearch, businessPage]);
 
-  const loadEngineer = useCallback(async () => {\n    const data = await request("/api/admin/autonomous-engineer");\n    setEngineerRuns(data.runs || []);\n    setAuthorized(true);\n  }, [request]);\n\n  const runEngineer = async () => {\n    if (engineerTask.trim().length < 10 || engineerRunning) return;\n    setEngineerRunning(true);\n    setError("");\n    setNotice("");\n    try {\n      const result = await request("/api/admin/autonomous-engineer", {\n        method: "POST",\n        body: JSON.stringify({ task: engineerTask.trim() }),\n      });\n      setNotice("Investigation completed. Review the diagnosis and approval-gated recommendations below.");\n      setEngineerTask("");\n      await loadEngineer();\n    } catch (err: any) {\n      handleError(err);\n    } finally {\n      setEngineerRunning(false);\n    }\n  };\n\n  const refreshCurrent = useCallback(async () => {
+  const loadEngineer = useCallback(async () => {
+    setEngineerLoading(true);
+    try {
+      const data = await request("/api/admin/autonomous-engineer");
+      setEngineerRuns(data.runs || []);
+      setAuthorized(true);
+    } finally {
+      setEngineerLoading(false);
+    }
+  }, [request]);
+
+  const runEngineer = async () => {
+    if (engineerTask.trim().length < 10 || engineerRunning) return;
+    setEngineerRunning(true);
+    setError("");
+    setNotice("");
+    try {
+      const result = await request("/api/admin/autonomous-engineer", {
+        method: "POST",
+        body: JSON.stringify({ task: engineerTask.trim() }),
+      });
+      setNotice("Investigation completed. Review the diagnosis and approval-gated recommendations below.");
+      setEngineerTask("");
+      await loadEngineer();
+    } catch (err: any) {
+      handleError(err);
+    } finally {
+      setEngineerRunning(false);
+    }
+  };
+
+  const refreshCurrent = useCallback(async () => {
     setLoading(true);
     setError("");
     try {
