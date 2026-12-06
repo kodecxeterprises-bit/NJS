@@ -16,6 +16,7 @@ interface EngineerEnv {
 
 const REPOSITORY_DEFAULT = "kodecxeterprises-bit/NJS";
 const BRANCH_DEFAULT = "codex/njs-autonomous-engineer";
+const SUPPORT_INVESTIGATION_BATCH_SIZE = 3;
 const RISK_LEVELS = ["low", "medium", "high", "critical"] as const;
 const ACTION_TYPES = [
   "diagnostic",
@@ -300,7 +301,7 @@ export async function runScheduledAutonomousMonitoring(env: EngineerEnv, options
   const checkedAt = new Date().toISOString();
   console.log("[NJS Autonomous Engineer] Scheduled monitoring started:", checkedAt);
   try {
-    const queueResult = await processQueuedSupportInvestigations(env, 3);
+    const queueResult = await processQueuedSupportInvestigations(env, SUPPORT_INVESTIGATION_BATCH_SIZE);
     if (queueResult.processed) console.log("[NJS Autonomous Engineer] Support queue batch processed:", queueResult.processed);
   } catch (error) {
     console.error("[NJS Autonomous Engineer] Support queue processing failed:", error instanceof Error ? error.message : "unknown error");
