@@ -85,6 +85,29 @@ async function getFile(repository: string, path: string, base: string, env: Repa
   return new TextDecoder().decode(bytes);
 }
 
+/**
+ * Classify the customer's actual requested repair scope, not safety boilerplate
+ * or the AI's diagnostic explanation. This prevents guardrails such as
+ * "do not modify authentication or billing" from triggering the sensitive gate.
+ */
+export function isSensitiveRepairRequest(category: string, task: string): boolean {
+  if (["billing", "account"].includes(category.trim().toLowerCase())) return true;
+
+  const sentences = task
+    .replace(/\r/g, "")
+    .split(/(?<=[.!?])\s+|\n+/)
+    .map((sentence) => sentence.trim())
+    .filter(Boolean);
+
+  const policyBoilerplate = /\b(?:do not|don't|never|must not|avoid changing|without (?:explicit )?(?:administrator|admin|human) approval|requires? (?:human|administrator|admin) approval|approval required|excluded from autonomous)\b/i;
+  const issueText = sentences.filter((sentence) => !policyBoilerplate.test(sentence)).join(" ");
+
+  const sensitiveTerms = "authentication|authorization|auth|login|log[- ]?in|sign[- ]?in|sign[- ]?up|password|passcode|otp|verification code|session|token|permission|role|rls|access control|billing|paystack|payment|secret|credential|customer data|personal data|account recovery|reset password|security policy";
+  const directChange = new RegExp("\\b(?:fix|repair|change|modify|update|implement|debug|reset|recover|configure|grant|revoke|disable|bypass|expose|rotate|migrate|refactor)\\b[^.!?\\n]{0,100}\\b(?:" + sensitiveTerms + ")\\b", "i");
+  const issueSymptom = new RegExp("\\b(?:" + sensitiveTerms + ")\\b[^.!?\\n]{0,80}\\b(?:broken|fails?|failing|error|issue|problem|bug|vulnerability|exposed|leaked|not working|doesn't work)\\b", "i");
+  return directChange.test(issueText) || issueSymptom.test(issueText);
+}
+
 export async function createSupportRepairPullRequest(
   env: RepairEnv & { GEMINI_API_KEY?: string; OPENAI_API_KEY?: string; OPENAI_MODEL?: string },
   input: { runId: string; category: string; task: string; summary: string; diagnosis: string },
@@ -94,8 +117,7 @@ export async function createSupportRepairPullRequest(
   if (["billing", "account"].includes(input.category)) {
     return { created: false, reason: "sensitive_category_requires_manual_review" };
   }
-  const sensitiveIssue = /\b(authentication|authorization|auth|login|log[- ]?in|sign[- ]?in|sign[- ]?up|password|passcode|otp|verification code|session|token|permission|role|rls|security|access control|billing|paystack|payment|secret|credential|customer data|personal data|account recovery|reset password)\b/i;
-  if (sensitiveIssue.test(input.task + " " + input.summary + " " + input.diagnosis)) {
+  if (isSensitiveRepairRequest(input.category, input.task)) {
     return { created: false, reason: "sensitive_issue_requires_manual_review" };
   }
   if (!owner || !name || extra) throw new Error("Invalid NJS GitHub repository configuration.");
