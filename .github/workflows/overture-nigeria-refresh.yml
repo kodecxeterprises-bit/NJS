@@ -17,7 +17,7 @@ jobs:
       - name: Check out NJS
         uses: actions/checkout@v4
         with:
-          ref: codex/supabase-auth-migration
+          ref: codex/njs-autonomous-engineer
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -56,7 +56,7 @@ jobs:
       - name: Check out NJS
         uses: actions/checkout@v4
         with:
-          ref: codex/supabase-auth-migration
+          ref: codex/njs-autonomous-engineer
 
       - name: Download generated Overture data
         uses: actions/download-artifact@v4
