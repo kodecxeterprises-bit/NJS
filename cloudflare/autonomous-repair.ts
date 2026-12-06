@@ -64,14 +64,14 @@ async function github(env: RepairEnv, path: string, init: RequestInit = {}) {
   return data;
 }
 
-function categoryCandidates(category: string): string[] {
+export function categoryCandidates(category: string): string[] {
   const map: Record<string, string[]> = {
     messaging: ["src/pages/MessagesPage.tsx", "src/components/common/NJSAssistantWidget.tsx", "cloudflare/app-routes.ts"],
     connections: ["src/pages/ConnectionsPage.tsx", "cloudflare/app-routes.ts"],
     business_profile: ["src/pages/ProfilePage.tsx", "src/pages/SettingsPage.tsx", "cloudflare/app-routes.ts"],
     ai_assistant: ["src/pages/AiAssistantPage.tsx", "src/components/common/NJSAssistantWidget.tsx", "cloudflare/ai-provider.ts"],
     bug_report: ["cloudflare/app-routes.ts", "src/pages/DashboardPage.tsx", "src/pages/SettingsPage.tsx"],
-    technical: ["cloudflare/app-routes.ts", "src/pages/DashboardPage.tsx", "src/lib/api.ts"],
+    technical: ["src/components/common/NJSAssistantWidget.tsx", "cloudflare/app-routes.ts", "src/pages/DashboardPage.tsx", "src/lib/api.ts"],
   };
   return map[category] ?? map.technical;
 }
