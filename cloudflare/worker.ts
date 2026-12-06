@@ -1,6 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
 import { handleAppApi } from "./app-routes";
-import { handleAutonomousEngineer } from "./autonomous-engineer";
+import { handleAutonomousEngineer, runScheduledAutonomousMonitoring } from "./autonomous-engineer";
 
 import {
   handleCreateSupportTicket,
@@ -1065,5 +1065,10 @@ export default {
         error: "An unexpected server error occurred.",
       }, 500);
     }
+  },
+
+  async scheduled(controller: ScheduledController, env: Env, _ctx: ExecutionContext): Promise<void> {
+    console.log("[NJS Autonomous Engineer] Cron triggered:", controller.cron);
+    await runScheduledAutonomousMonitoring(env);
   },
 };
