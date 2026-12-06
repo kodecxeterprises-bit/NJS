@@ -50,7 +50,7 @@ async function requireAdmin(request: Request, env: EngineerEnv) {
   return { supabase, user: data.user };
 }
 
-async function collectDiagnostics(request: Request, env: EngineerEnv, supabase: ReturnType<typeof database>) {
+async function collectDiagnostics(env: EngineerEnv, supabase: ReturnType<typeof database>) {
   const repository = env.NJS_GITHUB_REPOSITORY?.trim() || REPOSITORY_DEFAULT;
   const branch = env.NJS_GITHUB_BRANCH?.trim() || BRANCH_DEFAULT;
   const diagnostics: Record<string, unknown> = {
@@ -229,7 +229,7 @@ export async function handleAutonomousEngineer(request: Request, env: EngineerEn
   }
 
   try {
-    const diagnostics = await collectDiagnostics(request, env, auth.supabase);
+    const diagnostics = await collectDiagnostics(env, auth.supabase);
     const prompt = [
       "You are the internal NJS Autonomous Engineer. You investigate technical problems for the NJS B2B platform.",
       "The selected autonomy mode is SELECTIVE. You may diagnose and recommend. You do not have permission to execute changes.",
@@ -281,7 +281,17 @@ export async function handleAutonomousEngineer(request: Request, env: EngineerEn
 
     if (updateError) throw new Error("Could not save the engineering analysis.");
 
-    const actionRows = recommendations.map((item: any) => ({ run_id: run.id, ...item }));
+    const actionRows = recommendations.map((item: any) => ({
+      run_id: run.id,
+      action_type: item.actionType,
+      title: item.title,
+      description: item.description,
+      risk_level: item.riskLevel,
+      status: item.status,
+      requires_approval: item.requiresApproval,
+      approval_reason: item.approvalReason,
+      payload: item.payload,
+    }));
     if (actionRows.length) {
       const { error: actionsError } = await auth.supabase.from("autonomous_engineer_actions").insert(actionRows);
       if (actionsError) throw new Error("Analysis saved, but recommended actions could not be recorded.");
