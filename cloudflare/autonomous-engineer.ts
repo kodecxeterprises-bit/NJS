@@ -602,6 +602,13 @@ export async function investigateSupportTicket(
 /** Process a small bounded batch of support investigations from the durable queue. */
 export async function processQueuedSupportInvestigations(env: EngineerEnv, batchSize = 3) {
   const supabase = database(env);
+  // Recover work interrupted by a Worker restart; active jobs have a 15-minute lease.
+  const staleBefore = new Date(Date.now() - 15 * 60 * 1000).toISOString();
+  await supabase.from("autonomous_engineer_runs")
+    .update({ status: "queued", started_at: null, updated_at: new Date().toISOString() })
+    .eq("source", "support_ticket")
+    .eq("status", "analyzing")
+    .lt("started_at", staleBefore);
   const { data: queued, error } = await supabase
     .from("autonomous_engineer_runs")
     .select("id, created_by, title, task")
