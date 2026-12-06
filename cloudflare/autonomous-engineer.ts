@@ -10,6 +10,8 @@ interface EngineerEnv {
   NJS_GITHUB_REPOSITORY?: string;
   NJS_GITHUB_BRANCH?: string;
   NJS_GITHUB_ACTIONS_TOKEN?: string;
+  NJS_CLOUDFLARE_API_TOKEN?: string;
+  NJS_CLOUDFLARE_ACCOUNT_ID?: string;
 }
 
 const REPOSITORY_DEFAULT = "kodecxeterprises-bit/NJS";
@@ -61,7 +63,8 @@ async function collectDiagnostics(env: EngineerEnv, supabase: ReturnType<typeof 
     cloudflare: {
       status: "worker-reachable",
       logsAvailable: false,
-      note: "Cloudflare API log access is not configured for the autonomous engineer yet.",
+      note: "Cloudflare observability has not been checked yet.",
+      recentEvents: [],
     },
   };
 
@@ -119,6 +122,103 @@ async function collectDiagnostics(env: EngineerEnv, supabase: ReturnType<typeof 
     }
   } catch {
     diagnostics.github = { repository, branch, status: "unavailable", recentRuns: [] };
+  }
+
+  const cloudflareToken = env.NJS_CLOUDFLARE_API_TOKEN?.trim();
+  const cloudflareAccountId = env.NJS_CLOUDFLARE_ACCOUNT_ID?.trim();
+  if (!cloudflareToken || !cloudflareAccountId) {
+    diagnostics.cloudflare = {
+      status: "not-configured",
+      logsAvailable: false,
+      note: !cloudflareToken
+        ? "Missing NJS_CLOUDFLARE_API_TOKEN Worker secret."
+        : "Missing NJS_CLOUDFLARE_ACCOUNT_ID Worker variable.",
+      recentEvents: [],
+    };
+  } else {
+    try {
+      const to = Date.now();
+      const from = to - 60 * 60 * 1000;
+      const response = await fetch(
+        `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(cloudflareAccountId)}/workers/observability/telemetry/query`,
+        {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${cloudflareToken}`,
+            "Content-Type": "application/json",
+            Accept: "application/json",
+          },
+          body: JSON.stringify({
+            queryId: "njs-autonomous-engineer-recent-events",
+            timeframe: { from, to },
+            view: "events",
+            parameters: {
+              datasets: ["cloudflare-workers"],
+              filterCombination: "and",
+              filters: [{
+                key: "$metadata.service",
+                operation: "eq",
+                type: "string",
+                value: "njs",
+              }],
+            },
+            limit: 20,
+          }),
+          signal: AbortSignal.timeout(12_000),
+        },
+      );
+      if (response.ok) {
+        const body = await response.json() as {
+          success?: boolean;
+          result?: { events?: { count?: number; events?: Array<Record<string, any>> } };
+        };
+        const events = body.result?.events?.events ?? [];
+        const redact = (value: unknown) => String(value ?? "")
+          .replace(/Bearer\s+[A-Za-z0-9._~+/-]+=*/gi, "Bearer [REDACTED]")
+          .replace(/(api[_-]?key|secret|token|password|authorization)(["'\\s:=]+)[^"'\\s,}]+/gi, "$1$2[REDACTED]")
+          .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}/gi, "[REDACTED_EMAIL]")
+          .slice(0, 500);
+        const recentEvents = events.slice(0, 12).map((event) => {
+          const metadata = event["$metadata"] ?? {};
+          const workers = event["$workers"] ?? {};
+          return {
+            timestamp: event.timestamp ?? metadata.timestamp ?? null,
+            message: redact(metadata.error ?? metadata.message ?? ""),
+            trigger: redact(metadata.trigger ?? workers.eventType ?? ""),
+            statusCode: workers.statusCode ?? metadata.statusCode ?? null,
+            outcome: redact(workers.outcome ?? ""),
+          };
+        });
+        diagnostics.cloudflare = {
+          status: "connected",
+          logsAvailable: true,
+          eventCount: body.result?.events?.count ?? events.length,
+          timeframe: "last 60 minutes",
+          recentEvents,
+        };
+      } else {
+        diagnostics.cloudflare = {
+          status: response.status === 403 ? "permission-denied" : "unavailable",
+          logsAvailable: false,
+          httpStatus: response.status,
+          note: response.status === 403
+            ? "Cloudflare rejected the observability query. Check that the token has Workers Observability read access scoped to the NJS Worker/account."
+            : response.status === 404
+              ? "Cloudflare observability endpoint or dataset was not found. Confirm Workers Logs is enabled for the NJS Worker."
+              : response.status === 429
+                ? "Cloudflare observability API rate limit was reached. Retry after the rate limit resets."
+                : "Cloudflare observability could not be queried.",
+          recentEvents: [],
+        };
+      }
+    } catch {
+      diagnostics.cloudflare = {
+        status: "unavailable",
+        logsAvailable: false,
+        note: "Cloudflare observability request timed out or could not be reached.",
+        recentEvents: [],
+      };
+    }
   }
 
   return diagnostics;
@@ -186,7 +286,7 @@ export async function handleAutonomousEngineer(request: Request, env: EngineerEn
       integrations: {
         gemini: Boolean(env.GEMINI_API_KEY?.trim()),
         github: true,
-        cloudflareLogs: false,
+        cloudflareLogs: Boolean(env.NJS_CLOUDFLARE_API_TOKEN?.trim() && env.NJS_CLOUDFLARE_ACCOUNT_ID?.trim()),
         supabase: true,
       },
       runs: (runs ?? []).map((run: any) => ({
