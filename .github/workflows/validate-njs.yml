@@ -2,6 +2,18 @@ name: Deploy NJS to Cloudflare
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - codex/supabase-auth-migration
+    paths:
+      - "cloudflare/**"
+      - "src/**"
+      - "public/**"
+      - "scripts/build_overture_nigeria.py"
+      - "wrangler.jsonc"
+      - "package.json"
+      - "bun.lock"
+      - ".github/workflows/validate-njs.yml"
 
 permissions:
   contents: read
