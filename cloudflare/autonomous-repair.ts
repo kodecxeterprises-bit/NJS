@@ -377,10 +377,10 @@ export async function advanceApprovedRepairActions(
       await supabase.from("autonomous_engineer_actions").update({
         status: "executing",
         payload: updatedPayload,
-        result: { pullRequestMerged: true, mergeSha: merged.sha ?? null, deployment: "dispatched" },
+        result: { pullRequestMerged: true, mergeSha: merged.sha ?? null, deployment: "push-triggered" },
         updated_at: new Date().toISOString(),
       }).eq("id", action.id);
-      results.push({ actionId: action.id, status: "deployment_dispatched" });
+      results.push({ actionId: action.id, status: "deployment_triggered" });
     } catch (error) {
       const message = error instanceof Error ? error.message : "Repair execution failed.";
       await supabase.from("autonomous_engineer_actions").update({
