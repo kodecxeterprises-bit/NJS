@@ -9,7 +9,7 @@ export interface RepairEnv {
 type RepairFile = { path: string; content: string; reason: string };
 
 const DEFAULT_REPOSITORY = "kodecxeterprises-bit/NJS";
-const DEFAULT_BASE = "codex/supabase-auth-migration";
+const DEFAULT_BASE = "codex/njs-autonomous-engineer";
 const MAX_SOURCE_FILES = 6;
 const MAX_FILE_BYTES = 50_000;
 const MAX_PATCH_FILES = 3;
@@ -99,7 +99,7 @@ export async function createSupportRepairPullRequest(
     return { created: false, reason: "sensitive_issue_requires_manual_review" };
   }
   if (!owner || !name || extra) throw new Error("Invalid NJS GitHub repository configuration.");
-  const base = DEFAULT_BASE;
+  const base = env.NJS_GITHUB_BRANCH?.trim() || DEFAULT_BASE;
   const token = env.NJS_GITHUB_ACTIONS_TOKEN?.trim();
   if (!token) return { created: false, reason: "github_write_token_missing" };
 
@@ -264,7 +264,7 @@ export async function advanceApprovedRepairActions(
     if (claimError || !claimed) continue;
     try {
       if (payload.merged && !payload.deploymentRunId) {
-        const workflowRuns = await github(env, "/repos/" + repository + "/actions/workflows/validate-njs.yml/runs?branch=codex%2Fsupabase-auth-migration&event=push&per_page=5");
+        const workflowRuns = await github(env, "/repos/" + repository + "/actions/workflows/validate-njs.yml/runs?branch=" + encodeURIComponent(env.NJS_GITHUB_BRANCH?.trim() || DEFAULT_BASE) + "&event=push&per_page=5");
         const dispatchTime = Date.parse(String(payload.deploymentDispatchedAt ?? ""));
         const matchingRun = (workflowRuns.workflow_runs ?? []).find((run: any) =>
           (String(run.head_sha ?? "") === String(payload.mergeSha ?? "") || Date.parse(String(run.created_at ?? "")) >= dispatchTime - 30_000)
