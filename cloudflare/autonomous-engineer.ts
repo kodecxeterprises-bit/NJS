@@ -17,7 +17,7 @@ interface EngineerEnv {
 
 const REPOSITORY_DEFAULT = "kodecxeterprises-bit/NJS";
 const BRANCH_DEFAULT = "codex/njs-autonomous-engineer";
-const SUPPORT_INVESTIGATION_BATCH_SIZE = 3;
+const SUPPORT_INVESTIGATION_BATCH_SIZE = 1;
 const RISK_LEVELS = ["low", "medium", "high", "critical"] as const;
 const ACTION_TYPES = [
   "diagnostic",
@@ -618,7 +618,7 @@ export async function processQueuedSupportInvestigations(env: EngineerEnv, batch
     .lt("started_at", staleBefore);
   const { data: queued, error } = await supabase
     .from("autonomous_engineer_runs")
-    .select("id, created_by, title, task")
+    .select("id, created_by, title, task, diagnostics")
     .eq("source", "support_ticket")
     .eq("status", "queued")
     .order("created_at", { ascending: true })
@@ -715,6 +715,7 @@ export async function processQueuedSupportInvestigations(env: EngineerEnv, batch
       const completedAt = new Date().toISOString();
       const { error: saveError } = await supabase.from("autonomous_engineer_runs").update({
         status,
+        error_message: null,
         summary: String(parsed.summary).trim().slice(0, 1600),
         diagnosis: String(parsed.diagnosis).trim().slice(0, 5000),
         risk_level: riskLevel,
@@ -760,14 +761,17 @@ export async function processQueuedSupportInvestigations(env: EngineerEnv, batch
       results.push({ runId: candidate.id, status });
     } catch (error) {
       const message = error instanceof Error ? error.message : "Support investigation failed.";
+      const retryCount = Number(candidate.diagnostics?.retryCount ?? 0) + 1;
+      const retry = retryCount <= 2;
       await supabase.from("autonomous_engineer_runs").update({
-        status: "failed",
+        status: retry ? "queued" : "failed",
+        diagnostics: { ...(candidate.diagnostics ?? {}), retryCount },
         error_message: message.slice(0, 500),
-        completed_at: new Date().toISOString(),
+        ...(retry ? { started_at: null, completed_at: null } : { completed_at: new Date().toISOString() }),
         updated_at: new Date().toISOString(),
       }).eq("id", candidate.id);
-      results.push({ runId: candidate.id, status: "failed" });
-      console.error("[NJS Autonomous Engineer] Queued support investigation failed:", candidate.id, message);
+      results.push({ runId: candidate.id, status: retry ? "queued_for_retry" : "failed" });
+      console.error("[NJS Autonomous Engineer] Queued support investigation failed:", candidate.id, message, "retry:", retryCount, retry);
     }
   }
   return { processed: results.length, results };
