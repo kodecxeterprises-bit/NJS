@@ -58,6 +58,9 @@ export const NJSAssistantWidget: React.FC<NJSAssistantWidgetProps> = ({ onNaviga
             <button type="button" onClick={() => setOpen(false)} className="rounded-full p-2 transition hover:bg-on-primary/15" aria-label="Close assistant"><span className="material-symbols-outlined">close</span></button>
           </header>
           <div className="flex-1 space-y-3 overflow-y-auto bg-surface p-3">
+            <div aria-live="polite" className="sr-only">
+              {messages.length > 0 && messages[messages.length - 1].role === 'assistant' ? messages[messages.length - 1].content : ''}
+            </div>
             {messages.map((item, index) => (
               <div key={index} className={item.role === 'user' ? 'flex justify-end' : 'flex justify-start'}>
                 <div className={item.role === 'user' ? 'max-w-[88%] rounded-2xl rounded-br-md bg-primary px-3.5 py-2.5 text-sm leading-relaxed text-on-primary' : 'max-w-[92%] whitespace-pre-wrap rounded-2xl rounded-bl-md bg-surface-container-high px-3.5 py-2.5 text-sm leading-relaxed text-on-surface'}>
