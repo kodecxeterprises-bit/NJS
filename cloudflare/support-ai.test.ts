@@ -38,8 +38,11 @@ function createSupportDb(initialMode = "ai", initialReplies: Record<string, unkn
     insert(values: Record<string, unknown>) { this.operation = "insert"; this.values = values; return this; }
     maybeSingle() { return Promise.resolve(this.execute()); }
     single() { return Promise.resolve(this.execute()); }
-    then(resolve: (value: any) => unknown, reject?: (reason: unknown) => unknown) {
-      return Promise.resolve(this.execute()).then(resolve, reject);
+    then<TResult1 = any, TResult2 = never>(
+      onfulfilled?: ((value: any) => TResult1 | PromiseLike<TResult1>) | null,
+      onrejected?: ((reason: any) => TResult2 | PromiseLike<TResult2>) | null,
+    ): Promise<TResult1 | TResult2> {
+      return Promise.resolve(this.execute()).then(onfulfilled ?? undefined, onrejected ?? undefined);
     }
 
     execute() {
