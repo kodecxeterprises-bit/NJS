@@ -7,11 +7,22 @@ on:
     branches:
       - codex/supabase-auth-migration
       - codex/njs-autonomous-engineer
+      - codex/njs-auto-repair-*
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "cloudflare/**"
+      - "src/**"
+      - "package.json"
+      - "bun.lock"
+      - ".github/workflows/billing-tests.yml"
     paths:
       - "cloudflare/**"
       - "package.json"
       - "bun.lock"
       - ".github/workflows/billing-tests.yml"
+      - "src/**"
 
 permissions:
   contents: read
