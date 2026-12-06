@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { normalizeRecommendation } from "./autonomous-engineer";
-import { isSensitiveRepairRequest } from "./autonomous-repair";
+import { autoMergeSafe, categoryCandidates, isSensitiveRepairRequest, safePath } from "./autonomous-repair";
 
 test("the model cannot self-approve a pull request action", () => {
   const action = normalizeRecommendation({
@@ -58,4 +58,19 @@ test("a reported authentication symptom remains approval-gated", () => {
 test("billing and account categories always require manual review", () => {
   assert.equal(isSensitiveRepairRequest("billing", "Investigate a page rendering issue."), true);
   assert.equal(isSensitiveRepairRequest("account", "Investigate a page rendering issue."), true);
+});
+
+
+test("technical repair investigations include the shared NJS Assistant component", () => {
+  const candidates = categoryCandidates("technical");
+  assert.ok(candidates.includes("src/components/common/NJSAssistantWidget.tsx"));
+  assert.ok(candidates.length <= 6);
+  assert.equal(safePath("src/components/common/NJSAssistantWidget.tsx"), true);
+  assert.equal(autoMergeSafe(["src/components/common/NJSAssistantWidget.tsx"]), true);
+});
+
+test("technical repair candidates retain sensitive-path exclusions", () => {
+  for (const path of categoryCandidates("technical")) {
+    assert.equal(safePath(path), true, `technical candidate must remain allowlisted: ${path}`);
+  }
 });
