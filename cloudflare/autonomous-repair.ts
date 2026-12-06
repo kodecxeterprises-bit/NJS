@@ -9,7 +9,7 @@ export interface RepairEnv {
 type RepairFile = { path: string; content: string; reason: string };
 
 const DEFAULT_REPOSITORY = "kodecxeterprises-bit/NJS";
-const DEFAULT_BASE = "main";
+const DEFAULT_BASE = "codex/supabase-auth-migration";
 const MAX_SOURCE_FILES = 6;
 const MAX_FILE_BYTES = 50_000;
 const MAX_PATCH_FILES = 3;
@@ -249,7 +249,7 @@ export async function advanceApprovedRepairActions(
     const payload = action.payload ?? {};
     try {
       if (payload.merged && !payload.deploymentRunId) {
-        const workflowRuns = await github(env, "/repos/" + repository + "/actions/workflows/validate-njs.yml/runs?branch=main&event=workflow_dispatch&per_page=5");
+        const workflowRuns = await github(env, "/repos/" + repository + "/actions/workflows/validate-njs.yml/runs?branch=codex%2Fsupabase-auth-migration&event=workflow_dispatch&per_page=5");
         const dispatchTime = Date.parse(String(payload.deploymentDispatchedAt ?? ""));
         const matchingRun = (workflowRuns.workflow_runs ?? []).find((run: any) =>
           Date.parse(String(run.created_at ?? "")) >= dispatchTime
@@ -378,7 +378,7 @@ export async function advanceApprovedRepairActions(
           "User-Agent": "NJS-Autonomous-Engineer",
           "X-GitHub-Api-Version": "2022-11-28",
         },
-        body: JSON.stringify({ ref: "main" }),
+        body: JSON.stringify({ ref: "codex/supabase-auth-migration" }),
         signal: AbortSignal.timeout(20_000),
       });
       if (!dispatch.ok) throw new Error("Repair merged, but production deployment workflow could not be dispatched (HTTP " + dispatch.status + ").");
