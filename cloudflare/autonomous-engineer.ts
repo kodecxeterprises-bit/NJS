@@ -1,5 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
 import { generateAIText } from "./ai-provider";
+import { createSupportRepairPullRequest, advanceApprovedRepairActions } from "./autonomous-repair";
 
 interface EngineerEnv {
   SUPABASE_URL: string;
@@ -305,6 +306,12 @@ export async function runScheduledAutonomousMonitoring(env: EngineerEnv, options
     if (queueResult.processed) console.log("[NJS Autonomous Engineer] Support queue batch processed:", queueResult.processed);
   } catch (error) {
     console.error("[NJS Autonomous Engineer] Support queue processing failed:", error instanceof Error ? error.message : "unknown error");
+  }
+  try {
+    const repairResult = await advanceApprovedRepairActions(env, supabase, 3);
+    if (repairResult.processed) console.log("[NJS Autonomous Engineer] Repair pipeline advanced:", repairResult.results);
+  } catch (error) {
+    console.error("[NJS Autonomous Engineer] Repair pipeline processing failed:", error instanceof Error ? error.message : "unknown error");
   }
 
   const diagnostics = await collectDiagnostics(env, supabase, 15);
@@ -652,11 +659,51 @@ export async function processQueuedSupportInvestigations(env: EngineerEnv, batch
       if (!parsed || typeof parsed.summary !== "string" || typeof parsed.diagnosis !== "string") {
         throw new Error("Engineering analysis returned invalid structured results.");
       }
-      const recommendations = Array.isArray(parsed.recommendations)
+      let recommendations = Array.isArray(parsed.recommendations)
         ? parsed.recommendations.map(normalizeRecommendation).filter(Boolean).slice(0, 4)
         : [];
+      // Server-side path policy, not the model, decides whether a repair can auto-merge.
+      const category = String(candidate.task ?? "").match(/Category: ([^\\n]+)/)?.[1] ?? "technical";
+      const repair = await createSupportRepairPullRequest(env, {
+        runId: candidate.id,
+        category,
+        task: String(candidate.task ?? ""),
+        summary: String(parsed.summary),
+        diagnosis: String(parsed.diagnosis),
+      });
+      recommendations = recommendations.filter((item: any) => item.actionType !== "create_pull_request");
+      let repairAction: any = null;
+      if (repair.created) {
+        const requiresApproval = repair.autoMergeEligible !== true;
+        repairAction = {
+          actionType: "create_pull_request",
+          title: "Repair pull request #" + repair.pullRequestNumber,
+          description: "Generated a bounded source-code repair and opened a pull request. " + (requiresApproval ? "Administrator approval is required before merge." : "Eligible for automatic merge after all checks pass."),
+          riskLevel: requiresApproval ? "medium" : "low",
+          status: requiresApproval ? "approval_required" : "executing",
+          requiresApproval,
+          approvalReason: requiresApproval ? "Changes include backend or other non-allowlisted paths; administrator approval is required." : null,
+          payload: repair,
+        };
+        recommendations.push(repairAction);
+      } else if (repair.reason && repair.reason !== "no_safe_repair_identified") {
+        recommendations.push({
+          actionType: "diagnostic",
+          title: "Automated repair not created",
+          description: "The engineer could not safely prepare a code patch: " + repair.reason,
+          riskLevel: "low",
+          status: "proposed",
+          requiresApproval: false,
+          approvalReason: null,
+          payload: {},
+        });
+      }
       const riskLevel = RISK_LEVELS.includes(parsed.riskLevel) ? parsed.riskLevel : "unknown";
-      const status = recommendations.some((item: any) => item.requiresApproval) ? "approval_required" : "completed";
+      const status = repairAction?.requiresApproval
+        ? "approval_required"
+        : repairAction
+          ? "analyzing"
+          : recommendations.some((item: any) => item.requiresApproval) ? "approval_required" : "completed";
       const completedAt = new Date().toISOString();
       const { error: saveError } = await supabase.from("autonomous_engineer_runs").update({
         status,
@@ -665,22 +712,23 @@ export async function processQueuedSupportInvestigations(env: EngineerEnv, batch
         risk_level: riskLevel,
         diagnostics,
         recommendations,
-        completed_at: completedAt,
+        ...(repairAction ? {} : { completed_at: completedAt }),
         updated_at: completedAt,
       }).eq("id", candidate.id);
       if (saveError) throw new Error("Could not save support investigation results.");
-      if (recommendations.length) {
-        const { error: actionError } = await supabase.from("autonomous_engineer_actions").insert(recommendations.map((item: any) => ({
-          run_id: candidate.id,
-          action_type: item.actionType,
-          title: item.title,
-          description: item.description,
-          risk_level: item.riskLevel,
-          status: item.status,
-          requires_approval: item.requiresApproval,
-          approval_reason: item.approvalReason,
-          payload: item.payload,
-        })));
+      const actionRows = recommendations.map((item: any) => ({
+        run_id: candidate.id,
+        action_type: item.actionType,
+        title: item.title,
+        description: item.description,
+        risk_level: item.riskLevel,
+        status: item.status,
+        requires_approval: item.requiresApproval,
+        approval_reason: item.approvalReason,
+        payload: item.payload,
+      }));
+      if (actionRows.length) {
+        const { error: actionError } = await supabase.from("autonomous_engineer_actions").insert(actionRows);
         if (actionError) throw new Error("Could not save proposed engineering actions.");
       }
       // Keep administrators informed without exposing internal diagnostics to customers.
@@ -693,7 +741,7 @@ export async function processQueuedSupportInvestigations(env: EngineerEnv, batch
           await supabase.from("notifications").insert(adminIds.map((userId) => ({
             user_id: userId,
             type: "autonomous_engineer_alert",
-            title: status === "approval_required" ? "Support issue needs engineering approval" : "Support engineering investigation completed",
+            title: repairAction?.requiresApproval ? "Support repair needs administrator approval" : repairAction ? "NJS repair pull request created" : status === "approval_required" ? "Support issue needs engineering approval" : "Support engineering investigation completed",
             message: (String(parsed.summary).trim() + " Review the investigation in Autonomous Engineer.").slice(0, 500),
             link: "/admin/autonomous-engineer",
           })));
@@ -765,6 +813,38 @@ export async function handleAutonomousEngineer(request: Request, env: EngineerEn
     body = await request.json();
   } catch {
     return json({ error: "Invalid JSON request body." }, 400);
+  }
+
+  if (body?.action === "approve-repair" || body?.action === "reject-repair") {
+    const actionId = typeof body.actionId === "string" ? body.actionId.trim() : "";
+    if (!actionId) return json({ error: "A repair action ID is required." }, 400);
+    const { data: action, error: actionLookupError } = await auth.supabase
+      .from("autonomous_engineer_actions")
+      .select("id, run_id, action_type, status, requires_approval, payload")
+      .eq("id", actionId)
+      .maybeSingle();
+    if (actionLookupError || !action || action.action_type !== "create_pull_request") {
+      return json({ error: "The requested repair action could not be found." }, 404);
+    }
+    if (action.status !== "approval_required") return json({ error: "This repair is no longer awaiting approval." }, 409);
+    const approved = body.action === "approve-repair";
+    const decidedAt = new Date().toISOString();
+    const { error: decisionError } = await auth.supabase.from("autonomous_engineer_actions").update({
+      status: approved ? "approved" : "rejected",
+      approved_by: approved ? auth.user.id : null,
+      approved_at: approved ? decidedAt : null,
+      updated_at: decidedAt,
+      result: { decision: approved ? "approved" : "rejected", decidedBy: auth.user.id, decidedAt },
+    }).eq("id", actionId).eq("status", "approval_required");
+    if (decisionError) return json({ error: "Could not save the repair approval decision." }, 500);
+    if (!approved) {
+      await auth.supabase.from("autonomous_engineer_runs").update({
+        status: "completed",
+        completed_at: decidedAt,
+        updated_at: decidedAt,
+      }).eq("id", action.run_id);
+    }
+    return json({ success: true, status: approved ? "approved" : "rejected", message: approved ? "Repair approved. The background engineer will merge it after all checks pass and then start deployment." : "Repair rejected. No merge or deployment will occur." });
   }
 
   if (body?.action === "test-monitoring") {
