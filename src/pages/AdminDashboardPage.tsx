@@ -1166,7 +1166,7 @@ export default function AdminDashboardPage({ onNavigate }: AdminDashboardPagePro
                               {selectedTicket.support_mode === "human_requested"
                                 ? "Human agent requested — awaiting takeover"
                                 : selectedTicket.support_mode === "human"
-                                  ? "Human agent has taken over"
+                                  ? `Handled by ${supportAgents.find((agent) => agent.agent_id === selectedTicket.assigned_agent_id)?.name || "a human support agent"}`
                                   : "Gemini AI is handling this ticket"}
                             </p>
                           </div>
