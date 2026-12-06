@@ -706,11 +706,12 @@ export async function processQueuedSupportInvestigations(env: EngineerEnv, batch
         });
       }
       const riskLevel = ["billing", "account"].includes(category) ? "high" : RISK_LEVELS.includes(parsed.riskLevel) ? parsed.riskLevel : "unknown";
-      const status = repairAction?.requiresApproval
+      const hasPendingApproval = recommendations.some((item: any) => item.requiresApproval);
+      const status = repairAction?.requiresApproval || hasPendingApproval
         ? "approval_required"
         : repairAction
           ? "analyzing"
-          : recommendations.some((item: any) => item.requiresApproval) ? "approval_required" : "completed";
+          : "completed";
       const completedAt = new Date().toISOString();
       const { error: saveError } = await supabase.from("autonomous_engineer_runs").update({
         status,
