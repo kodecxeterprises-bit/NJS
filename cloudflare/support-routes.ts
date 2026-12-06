@@ -241,6 +241,18 @@ function getUserDatabase(env: SupportEnv, accessToken: string) {
   });
 }
 
+async function assignWaitingSupportTickets(supabase: ReturnType<typeof getDatabase>, ticketId?: string) {
+  const { data, error } = await supabase.rpc("assign_waiting_support_tickets", {
+    p_ticket_id: ticketId ?? null,
+    p_limit: 25,
+  });
+  if (error) {
+    console.error("Automatic support-ticket assignment failed:", error.message);
+    return [];
+  }
+  return data ?? [];
+}
+
 async function requireUser(request: Request, env: SupportEnv) {
   const authorization = request.headers.get("Authorization");
 
@@ -462,6 +474,8 @@ export async function handleCreateSupportTicket(
     category: ticket.category,
     support_mode: ticket.support_mode ?? "ai",
   }, initialReply.reply);
+
+  await assignWaitingSupportTickets(supabase, ticket.id);
 
   const timestampSynced = await finalizeReplyTimestamp(
     supabase,
@@ -689,6 +703,8 @@ export async function handleCustomerSupportReply(
     support_mode: ticket.support_mode ?? "ai",
   }, outcome.reply);
 
+  await assignWaitingSupportTickets(supabase, ticketId);
+
   const timestampSynced = await finalizeReplyTimestamp(
     supabase,
     ticketId,
@@ -750,7 +766,17 @@ export async function handleCustomerSupportHandoff(
 
   const updated = await requestHumanSupport(auth.supabase, ticketId);
   if (!updated) return json({ error: "We could not request a human agent. Please try again." }, 503);
-  return json({ success: true, supportMode: "human_requested", message: "Your request for a human support agent has been added to the queue." });
+  await assignWaitingSupportTickets(auth.supabase, ticketId);
+  const { data: refreshed } = await auth.supabase.from("support_tickets")
+    .select("support_mode, assigned_agent_id").eq("id", ticketId).maybeSingle();
+  return json({
+    success: true,
+    supportMode: refreshed?.support_mode ?? "human_requested",
+    assignedAgentId: refreshed?.assigned_agent_id ?? null,
+    message: refreshed?.assigned_agent_id
+      ? "A support agent has been assigned to your ticket."
+      : "Your request for a human support agent has been added to the queue.",
+  });
 }
 
 async function buildSupportAgentRoster(supabase: ReturnType<typeof getDatabase>, currentUser: any) {
@@ -842,6 +868,8 @@ export async function handleAdminSupportAgents(request: Request, env: SupportEnv
       console.error("Support-agent heartbeat failed:", error.message);
       return json({ error: "Could not update your support-agent presence." }, 500);
     }
+
+    await assignWaitingSupportTickets(auth.supabase);
 
     try {
       const agents = await buildSupportAgentRoster(auth.supabase, auth.user);
