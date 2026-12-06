@@ -917,11 +917,37 @@ export async function handleAutonomousEngineer(request: Request, env: EngineerEn
     }
 
     const riskLevel = RISK_LEVELS.includes(parsed.riskLevel) ? parsed.riskLevel : "unknown";
-    const recommendations = Array.isArray(parsed.recommendations)
+    let recommendations = Array.isArray(parsed.recommendations)
       ? parsed.recommendations.map(normalizeRecommendation).filter(Boolean).slice(0, 6)
       : [];
+    const repair = await createSupportRepairPullRequest(env, {
+      runId: run.id,
+      category: "technical",
+      task,
+      summary: String(parsed.summary),
+      diagnosis: String(parsed.diagnosis),
+    });
+    recommendations = recommendations.filter((item: any) => item.actionType !== "create_pull_request");
+    if (repair.created) {
+      const requiresApproval = repair.autoMergeEligible !== true;
+      recommendations.push({
+        actionType: "create_pull_request",
+        title: "Repair pull request #" + repair.pullRequestNumber,
+        description: "Generated a bounded source-code repair and opened a pull request. " + (requiresApproval ? "Administrator approval is required before merge." : "Eligible for automatic merge after all checks pass."),
+        riskLevel: requiresApproval ? "medium" : "low",
+        status: requiresApproval ? "approval_required" : "executing",
+        requiresApproval,
+        approvalReason: requiresApproval ? "Changes include backend or other non-allowlisted paths; administrator approval is required." : null,
+        payload: repair,
+      });
+    }
+    const repairAction = recommendations.find((item: any) => item.actionType === "create_pull_request");
     const completedAt = new Date().toISOString();
-    const status = recommendations.some((item: any) => item.requiresApproval) ? "approval_required" : "completed";
+    const status = repairAction?.requiresApproval
+      ? "approval_required"
+      : repairAction
+        ? "analyzing"
+        : recommendations.some((item: any) => item.requiresApproval) ? "approval_required" : "completed";
 
     const { error: updateError } = await auth.supabase
       .from("autonomous_engineer_runs")
@@ -933,7 +959,7 @@ export async function handleAutonomousEngineer(request: Request, env: EngineerEn
         risk_level: riskLevel,
         diagnostics,
         recommendations,
-        completed_at: completedAt,
+        ...(repairAction ? {} : { completed_at: completedAt }),
         updated_at: completedAt,
       })
       .eq("id", run.id);
