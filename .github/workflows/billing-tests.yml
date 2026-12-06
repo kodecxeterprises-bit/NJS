@@ -15,7 +15,7 @@ on:
       - ".github/workflows/billing-tests.yml"
   pull_request:
     branches:
-      - main
+      - codex/supabase-auth-migration
     paths:
       - "cloudflare/**"
       - "src/**"
