@@ -969,6 +969,17 @@ export async function handleAutonomousEngineer(request: Request, env: EngineerEn
         approvalReason: requiresApproval ? "Changes include backend or other non-allowlisted paths; administrator approval is required." : null,
         payload: repair,
       });
+    } else if (["sensitive_category_requires_manual_review", "sensitive_issue_requires_manual_review"].includes(repair.reason)) {
+      recommendations.push({
+        actionType: "other",
+        title: "Sensitive issue requires human review",
+        description: "No code patch was generated because this report involves authentication, billing, permissions, secrets, or customer data. Review the diagnosis manually; no automated change will run.",
+        riskLevel: "high",
+        status: "approval_required",
+        requiresApproval: true,
+        approvalReason: "Sensitive production areas are excluded from autonomous code repair.",
+        payload: {},
+      });
     }
     const repairAction = recommendations.find((item: any) => item.actionType === "create_pull_request");
     const completedAt = new Date().toISOString();
