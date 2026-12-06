@@ -529,7 +529,7 @@ export const ContactPage: React.FC<ContactPageProps> = ({ onNavigate }) => {
 
               <h2 className="text-xl font-bold">Create a support ticket</h2>
               <p className="text-sm text-on-surface-variant mt-1 mb-6">
-                Explain what you need help with. Our team will reply here.
+                Explain what you need help with. Gemini AI may reply immediately, and you can request a human agent at any time.
               </p>
 
               <form onSubmit={createTicket} className="space-y-5">
