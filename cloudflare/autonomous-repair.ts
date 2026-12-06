@@ -232,6 +232,21 @@ export async function advanceApprovedRepairActions(
   for (const action of actions ?? []) {
     const payload = action.payload ?? {};
     try {
+      if (payload.merged && !payload.deploymentRunId) {
+        const workflowRuns = await github(env, "/repos/" + repository + "/actions/workflows/validate-njs.yml/runs?branch=main&event=workflow_dispatch&per_page=5");
+        const dispatchTime = Date.parse(String(payload.deploymentDispatchedAt ?? ""));
+        const matchingRun = (workflowRuns.workflow_runs ?? []).find((run: any) =>
+          Date.parse(String(run.created_at ?? "")) >= dispatchTime
+        );
+        if (matchingRun) {
+          const nextPayload = { ...payload, deploymentRunId: matchingRun.id };
+          await supabase.from("autonomous_engineer_actions").update({ payload: nextPayload, updated_at: new Date().toISOString() }).eq("id", action.id);
+          results.push({ actionId: action.id, status: "deployment_running" });
+        } else {
+          results.push({ actionId: action.id, status: "waiting_for_deployment_run" });
+        }
+        continue;
+      }
       if (payload.deploymentRunId) {
         const run = await github(env, "/repos/" + repository + "/actions/runs/" + payload.deploymentRunId);
         if (run.status === "completed") {
