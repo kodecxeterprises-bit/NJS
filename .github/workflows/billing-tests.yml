@@ -5,7 +5,8 @@ on:
   workflow_dispatch:
   push:
     branches:
-      - codex/supabase-auth-migration\n      - codex/njs-autonomous-engineer
+      - codex/supabase-auth-migration
+      - codex/njs-autonomous-engineer
     paths:
       - "cloudflare/**"
       - "package.json"
