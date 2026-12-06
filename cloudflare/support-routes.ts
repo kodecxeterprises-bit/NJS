@@ -1,8 +1,12 @@
 import { createClient } from "@supabase/supabase-js";
+import { maybeAutoReplySupportTicket, requestHumanSupport } from "./support-ai";
 
 interface SupportEnv {
   SUPABASE_URL: string;
   SUPABASE_SECRET_KEY: string;
+  GEMINI_API_KEY?: string;
+  OPENAI_API_KEY?: string;
+  OPENAI_MODEL?: string;
 }
 
 const json = (data: unknown, status = 200) =>
@@ -51,7 +55,7 @@ async function sha256(value: string) {
 
 async function findTicketByCreationKey(userSupabase: ReturnType<typeof getDatabase>, userId: string, key: string) {
   return userSupabase.from("support_tickets")
-    .select("id, user_id, ticket_number, subject, category, status, priority, created_at, updated_at, last_reply_at, creation_request_hash")
+    .select("id, user_id, ticket_number, subject, category, status, priority, created_at, updated_at, last_reply_at, creation_request_hash, support_mode")
     .eq("user_id", userId)
     .eq("creation_idempotency_key", key)
     .maybeSingle();
@@ -390,7 +394,7 @@ export async function handleCreateSupportTicket(
         last_reply_at: null,
         creation_idempotency_key: idempotencyKey,
         creation_request_hash: requestHash,
-      }).select("id, user_id, ticket_number, subject, category, status, priority, created_at, updated_at, last_reply_at, creation_request_hash").single();
+      }).select("id, user_id, ticket_number, subject, category, status, priority, created_at, updated_at, last_reply_at, creation_request_hash, support_mode").single();
       if (!inserted.error && inserted.data) ticket = inserted.data;
       else insertionError = inserted.error;
     } catch (error) {
@@ -452,6 +456,13 @@ export async function handleCreateSupportTicket(
     }, 202);
   }
 
+  await maybeAutoReplySupportTicket(supabase, env, {
+    id: ticket.id,
+    subject: ticket.subject,
+    category: ticket.category,
+    support_mode: ticket.support_mode ?? "ai",
+  }, initialReply.reply);
+
   const timestampSynced = await finalizeReplyTimestamp(
     supabase,
     ticket.id,
@@ -469,6 +480,7 @@ export async function handleCreateSupportTicket(
     created_at: ticket.created_at,
     updated_at: ticket.updated_at,
     last_reply_at: initialReply.reply.created_at,
+    support_mode: ticket.support_mode ?? "ai",
   };
   if (!timestampSynced) {
     return json({
@@ -513,7 +525,7 @@ export async function handleCustomerSupportTickets(
 
   const { data: tickets, error } = await auth.supabase
     .from("support_tickets")
-    .select("id, ticket_number, subject, category, priority, status, created_at, updated_at, last_reply_at")
+    .select("id, ticket_number, subject, category, priority, status, support_mode, human_requested_at, created_at, updated_at, last_reply_at")
     .eq("user_id", auth.user.id)
     .order("last_reply_at", { ascending: false, nullsFirst: false })
     .order("created_at", { ascending: false })
@@ -632,7 +644,7 @@ export async function handleCustomerSupportReply(
 
   const { data: ticket, error: ticketError } = await auth.userSupabase
     .from("support_tickets")
-    .select("id, status")
+    .select("id, status, subject, category, support_mode")
     .eq("id", ticketId)
     .eq("user_id", user.id)
     .maybeSingle();
@@ -670,6 +682,13 @@ export async function handleCustomerSupportReply(
     }, outcome.uncertain ? 503 : 500);
   }
 
+  await maybeAutoReplySupportTicket(supabase, env, {
+    id: ticket.id,
+    subject: ticket.subject,
+    category: ticket.category,
+    support_mode: ticket.support_mode ?? "ai",
+  }, outcome.reply);
+
   const timestampSynced = await finalizeReplyTimestamp(
     supabase,
     ticketId,
@@ -696,6 +715,39 @@ export async function handleCustomerSupportReply(
     timestampSynced: true,
     idempotentReplay: outcome.duplicate,
   }, outcome.duplicate ? 200 : 201);
+}
+
+/**
+ * CUSTOMER: Request a human support agent to take over a ticket.
+ * POST /api/support/tickets/:ticketId/handoff
+ */
+export async function handleCustomerSupportHandoff(
+  request: Request,
+  env: SupportEnv,
+  ticketId: string,
+) {
+  if (request.method !== "POST") return json({ error: "Method not allowed." }, 405);
+  const auth = await requireUser(request, env);
+  if ("error" in auth) return json({ error: auth.error }, auth.status);
+  if (!ticketId) return json({ error: "Ticket ID is required." }, 400);
+
+  const { data: ticket, error } = await auth.userSupabase.from("support_tickets")
+    .select("id, status, support_mode")
+    .eq("id", ticketId)
+    .eq("user_id", auth.user.id)
+    .maybeSingle();
+
+  if (error || !ticket) return json({ error: "Ticket not found." }, 404);
+  if (["closed", "resolved"].includes(ticket.status)) {
+    return json({ error: "This ticket is closed. Please create a new ticket for further assistance." }, 409);
+  }
+  if (ticket.support_mode === "human") {
+    return json({ success: true, supportMode: "human", message: "A human support agent is already handling this ticket." });
+  }
+
+  const updated = await requestHumanSupport(auth.supabase, ticketId);
+  if (!updated) return json({ error: "We could not request a human agent. Please try again." }, 503);
+  return json({ success: true, supportMode: "human_requested", message: "Your request for a human support agent has been added to the queue." });
 }
 
 /**
@@ -837,6 +889,34 @@ export async function handleAdminSupportPost(
     return json({ error: "Ticket not found." }, 404);
   }
 
+  if (body.action === "takeover" || body.action === "resume_ai") {
+    const supportMode = body.action === "takeover" ? "human" : "ai";
+    const updates = {
+      support_mode: supportMode,
+      assigned_agent_id: supportMode === "human" ? auth.user.id : null,
+      human_requested_at: null,
+      updated_at: new Date().toISOString(),
+    };
+    const { data: updatedTicket, error: modeError } = await auth.supabase
+      .from("support_tickets")
+      .update(updates)
+      .eq("id", ticketId)
+      .select("*")
+      .single();
+    if (modeError || !updatedTicket) {
+      console.error("Support mode update failed:", modeError?.message);
+      return json({ error: "Could not update the support assignment." }, 500);
+    }
+    return json({
+      success: true,
+      ticket: updatedTicket,
+      supportMode,
+      message: supportMode === "human"
+        ? "You have taken over this ticket. Gemini will stop replying."
+        : "Gemini AI support has been re-enabled for this ticket.",
+    });
+  }
+
   if (body.action === "reply") {
     if (!idempotencyKey) {
       return json({ error: "A valid Idempotency-Key is required. Retry the same reply with the same key." }, 400);
@@ -873,6 +953,16 @@ export async function handleAdminSupportPost(
         timestampSynced: false,
       }, outcome.uncertain ? 503 : 500);
     }
+
+    const { error: takeoverError } = await auth.supabase
+      .from("support_tickets")
+      .update({
+        support_mode: "human",
+        assigned_agent_id: auth.user.id,
+        human_requested_at: null,
+      })
+      .eq("id", ticketId);
+    if (takeoverError) console.error("Admin reply saved but human takeover state could not be updated:", takeoverError.message);
 
     const timestampSynced = await finalizeReplyTimestamp(
       auth.supabase,
