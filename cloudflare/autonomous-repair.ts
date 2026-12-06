@@ -335,7 +335,23 @@ export async function advanceApprovedRepairActions(
       }
       const allChecksPassed = checkRuns.length > 0 && checkRuns.every((check: any) => check.status === "completed" && check.conclusion === "success");
       if (!allChecksPassed) {
-        results.push({ actionId: action.id, status: "waiting_for_checks" });
+        const ageMs = Date.now() - Date.parse(String(action.created_at ?? ""));
+        if (Number.isFinite(ageMs) && ageMs > 2 * 60 * 60 * 1000) {
+          await supabase.from("autonomous_engineer_actions").update({
+            status: "failed",
+            result: { error: "Repair pull request CI did not complete within two hours." },
+            updated_at: new Date().toISOString(),
+          }).eq("id", action.id);
+          await supabase.from("autonomous_engineer_runs").update({
+            status: "failed",
+            error_message: "Repair pull request checks timed out. No merge or production deployment was performed.",
+            completed_at: new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+          }).eq("id", action.run_id);
+          results.push({ actionId: action.id, status: "ci_timeout" });
+        } else {
+          results.push({ actionId: action.id, status: "waiting_for_checks" });
+        }
         continue;
       }
 
