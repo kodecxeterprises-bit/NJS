@@ -14,6 +14,10 @@ The authenticated application now has one AI workspace at `/ai-assistant`. The p
 
 The Cloudflare Worker uses Gemini as the primary AI provider, with OpenAI as an optional fallback. `GEMINI_API_KEY` configures Gemini; `OPENAI_API_KEY` and optional `OPENAI_MODEL` configure fallback. Global discovery additionally supports `GOOGLE_MAPS_API_KEY` for Places API (New) and `TAVILY_API_KEY` for external web search. These search providers are optional and fail independently, so NJS-only discovery continues to work when either external provider is not configured. Store all keys as Cloudflare Worker secrets; never place keys in frontend source or commit real keys.
 
+## Gemini support agent
+
+The support desk uses the same server-side AI provider. While a ticket is in **AI support** mode, Gemini can answer routine product and usage questions. Billing disputes, security-sensitive requests, uncertain answers, and explicit customer handoff requests are routed to **Human requested** instead of being guessed. Customers can use **Request a human** in the ticket conversation. An administrator can select **Take over** in the Support Inbox; sending a human reply also takes over automatically. **Return to Gemini** re-enables AI replies for that ticket. AI replies are identified as **NJS AI Support Agent**. The support agent requires the existing `GEMINI_API_KEY` Worker secret; if it is missing, automatic AI replies remain paused.
+
 ## Where users should test
 
 Sign in to NJS and open **NJS AI Assistant** in the sidebar, or visit `/ai-assistant`. Test the five tools from that single page. The profile, onboarding, and sourcing-needs pages no longer run separate inline AI actions; they direct users to the central assistant instead.
