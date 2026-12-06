@@ -110,12 +110,8 @@ export async function maybeAutoReplySupportTicket(
   }
 
   if (!env.GEMINI_API_KEY?.trim()) {
-    const escalated = await requestHuman(
-      db,
-      ticket.id,
-      "Our automated support assistant is temporarily unavailable, so I've queued this conversation for a human NJS support agent. They'll follow up here.",
-    );
-    return { handled: escalated, mode: escalated ? "human_requested" : "ai", unavailable: true };
+    console.error("[NJS Support AI] GEMINI_API_KEY is not configured; automatic support replies are paused.");
+    return { handled: false, mode: "ai", unavailable: true };
   }
 
   const conversation = [...latestRows].reverse().map((item: any) => {
