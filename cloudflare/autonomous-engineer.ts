@@ -606,6 +606,7 @@ export async function investigateSupportTicket(
       JSON.stringify(diagnostics).slice(0, 12000),
     ].join("\n");
     const raw = await generateAIText(env, prompt);
+    if (!raw) throw new Error("Engineering analysis provider returned an empty response.");
     const candidate = raw.match(/\{[\s\S]*\}/)?.[0];
     if (!candidate) throw new Error("Engineering analysis returned no valid JSON.");
     const parsed = JSON.parse(candidate);
