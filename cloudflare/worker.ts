@@ -38,6 +38,11 @@ interface Env {
   GEMINI_API_KEY?: string;
   OPENAI_API_KEY?: string;
   OPENAI_MODEL?: string;
+  NJS_GITHUB_REPOSITORY?: string;
+  NJS_GITHUB_BRANCH?: string;
+  NJS_GITHUB_ACTIONS_TOKEN?: string;
+  NJS_CLOUDFLARE_API_TOKEN?: string;
+  NJS_CLOUDFLARE_ACCOUNT_ID?: string;
   ASSETS: {
     fetch: (request: Request) => Promise<Response>;
   };
