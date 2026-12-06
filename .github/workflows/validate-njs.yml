@@ -149,4 +149,5 @@ jobs:
 
       - name: Roll back failed Worker deployment
         if: failure() && steps.health.outcome == 'failure'
-        run: npx --yes wrangler@4.156.0 rollback --name njs --message "Automatic rollback: post-deployment health check failed"
+        run: |
+          npx --yes wrangler@4.156.0 rollback --name njs --message "Automatic rollback: post-deployment health check failed"
