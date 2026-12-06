@@ -753,6 +753,113 @@ export async function handleCustomerSupportHandoff(
   return json({ success: true, supportMode: "human_requested", message: "Your request for a human support agent has been added to the queue." });
 }
 
+async function buildSupportAgentRoster(supabase: ReturnType<typeof getDatabase>, currentUser: any) {
+  const { data: agents, error } = await supabase
+    .from("support_agents")
+    .select("agent_id, presence_status, last_seen_at")
+    .order("last_seen_at", { ascending: false });
+
+  if (error) throw new Error(error.message);
+
+  const rows = agents ?? [];
+  const ids = rows.map((agent: any) => agent.agent_id);
+  let profiles: any[] = [];
+
+  if (ids.length > 0) {
+    const { data, error: profileError } = await supabase
+      .from("profiles")
+      .select("id, full_name")
+      .in("id", ids);
+    if (profileError) throw new Error(profileError.message);
+    profiles = data ?? [];
+  }
+
+  const profileById = new Map(profiles.map((profile: any) => [profile.id, profile]));
+  const now = Date.now();
+
+  return rows.map((agent: any) => {
+    const profile = profileById.get(agent.agent_id);
+    const lastSeen = Date.parse(agent.last_seen_at);
+    const online = Number.isFinite(lastSeen) && now - lastSeen <= 90_000;
+    const effectiveStatus = online ? agent.presence_status : "offline";
+
+    return {
+      agent_id: agent.agent_id,
+      name: profile?.full_name || (agent.agent_id === currentUser.id ? getDisplayName(currentUser) : "Support agent"),
+      presence_status: effectiveStatus,
+      last_seen_at: agent.last_seen_at,
+      is_online: online,
+    };
+  }).sort((a: any, b: any) => {
+    const rank = (status: string) => status === "available" ? 0 : status === "away" ? 1 : 2;
+    return rank(a.presence_status) - rank(b.presence_status) || a.name.localeCompare(b.name);
+  });
+}
+
+/**
+ * ADMIN: View and update live support-agent presence.
+ * GET /api/admin/support/agents
+ * POST /api/admin/support/agents
+ */
+export async function handleAdminSupportAgents(request: Request, env: SupportEnv) {
+  const auth = await requireAdmin(request, env);
+  if ("error" in auth) return json({ error: auth.error }, auth.status);
+
+  if (request.method === "GET") {
+    try {
+      const agents = await buildSupportAgentRoster(auth.supabase, auth.user);
+      return json({ success: true, agents, onlineCount: agents.filter((agent: any) => agent.is_online).length });
+    } catch (error) {
+      console.error("Support agent roster query failed:", error instanceof Error ? error.message : "unknown error");
+      return json({ error: "Could not load support-agent presence." }, 500);
+    }
+  }
+
+  if (request.method === "POST") {
+    let body: any;
+    try {
+      body = await request.json();
+    } catch {
+      return json({ error: "Invalid request body." }, 400);
+    }
+
+    const presenceStatus = body?.presenceStatus;
+    if (presenceStatus !== "available" && presenceStatus !== "away") {
+      return json({ error: "Presence must be either available or away." }, 400);
+    }
+
+    const now = new Date().toISOString();
+    const { error } = await auth.supabase
+      .from("support_agents")
+      .upsert({
+        agent_id: auth.user.id,
+        presence_status: presenceStatus,
+        last_seen_at: now,
+        updated_at: now,
+      }, { onConflict: "agent_id" });
+
+    if (error) {
+      console.error("Support-agent heartbeat failed:", error.message);
+      return json({ error: "Could not update your support-agent presence." }, 500);
+    }
+
+    try {
+      const agents = await buildSupportAgentRoster(auth.supabase, auth.user);
+      return json({
+        success: true,
+        presenceStatus,
+        agents,
+        onlineCount: agents.filter((agent: any) => agent.is_online).length,
+      });
+    } catch (error) {
+      console.error("Support agent roster refresh failed:", error instanceof Error ? error.message : "unknown error");
+      return json({ error: "Presence was updated, but the agent roster could not be refreshed." }, 500);
+    }
+  }
+
+  return json({ error: "Method not allowed." }, 405);
+}
+
 /**
  * ADMIN: List tickets or load a ticket with its replies.
  * GET /api/admin/support
