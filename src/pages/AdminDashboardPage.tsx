@@ -208,6 +208,7 @@ export default function AdminDashboardPage({ onNavigate }: AdminDashboardPagePro
   const [agentPresenceError, setAgentPresenceError] = useState("");
   const [engineerTask, setEngineerTask] = useState("");
   const [engineerRuns, setEngineerRuns] = useState<any[]>([]);
+  const [engineerIntegrations, setEngineerIntegrations] = useState<any>(null);
   const [engineerLoading, setEngineerLoading] = useState(false);
   const [engineerRunning, setEngineerRunning] = useState(false);
   const [monitoringTestRunning, setMonitoringTestRunning] = useState(false);
@@ -288,6 +289,7 @@ export default function AdminDashboardPage({ onNavigate }: AdminDashboardPagePro
     try {
       const data = await request("/api/admin/autonomous-engineer");
       setEngineerRuns(data.runs || []);
+      setEngineerIntegrations(data.integrations || null);
       setAuthorized(true);
     } finally {
       setEngineerLoading(false);
@@ -1372,7 +1374,7 @@ export default function AdminDashboardPage({ onNavigate }: AdminDashboardPagePro
                   <div className="max-w-2xl">
                     <p className="text-xs uppercase tracking-wider text-indigo-400 font-semibold">Gemini · Engineering operations</p>
                     <h2 className="text-xl font-bold mt-2">NJS Autonomous Engineer</h2>
-                    <p className="text-sm text-zinc-400 mt-2">Describe a technical issue. Gemini will review the available read-only diagnostics, explain likely causes, and propose a repair plan. This workspace is in Selective mode.</p>
+                    <p className="text-sm text-zinc-400 mt-2">Describe a technical issue. The engineer investigates support reports, inspects allowlisted source files, prepares repair pull requests, runs CI, and deploys eligible low-risk fixes. Sensitive changes remain approval-gated.</p>
                     <p className="text-xs text-zinc-500 mt-2">The monitoring test submits synthetic HTTP 503 evidence only. It does not create a real outage or execute repairs.</p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -1385,6 +1387,17 @@ export default function AdminDashboardPage({ onNavigate }: AdminDashboardPagePro
                       {monitoringTestRunning ? "Running test..." : "Run Monitoring Test"}
                     </button>
                   </div>
+                </div>
+                <div className="flex flex-wrap gap-2 mt-4">
+                  <span className={`rounded-full px-3 py-1.5 text-xs ${engineerIntegrations?.github?.writeAccess ? "bg-emerald-500/10 text-emerald-400" : "bg-amber-500/10 text-amber-300"}`}>
+                    GitHub write access: {engineerIntegrations?.github?.writeAccess ? "Connected" : "Not confirmed"}
+                  </span>
+                  <span className={`rounded-full px-3 py-1.5 text-xs ${engineerIntegrations?.gemini ? "bg-emerald-500/10 text-emerald-400" : "bg-amber-500/10 text-amber-300"}`}>
+                    AI provider: {engineerIntegrations?.gemini ? "Connected" : "Check configuration"}
+                  </span>
+                  <span className={`rounded-full px-3 py-1.5 text-xs ${engineerIntegrations?.cloudflareLogs ? "bg-emerald-500/10 text-emerald-400" : "bg-amber-500/10 text-amber-300"}`}>
+                    Cloudflare telemetry: {engineerIntegrations?.cloudflareLogs ? "Configured" : "Not configured"}
+                  </span>
                 </div>
                 <div className="mt-6">
                   <label className="block text-sm font-medium text-zinc-300 mb-2">What should the engineer investigate?</label>
