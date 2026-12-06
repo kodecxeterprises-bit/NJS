@@ -1,3 +1,4 @@
+// Regression coverage for Gemini replies, human takeover, and safe escalation.
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import { maybeAutoReplySupportTicket } from "./support-ai";
