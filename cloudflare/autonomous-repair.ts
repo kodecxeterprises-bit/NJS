@@ -286,8 +286,12 @@ export async function advanceApprovedRepairActions(
             result: { ...payload, deploymentStatus: run.conclusion, deploymentUrl: run.html_url ?? null },
             updated_at: new Date().toISOString(),
           }).eq("id", action.id);
+          const { data: remainingActions } = success
+            ? await supabase.from("autonomous_engineer_actions").select("id, status").eq("run_id", action.run_id).neq("id", action.id)
+            : { data: [] };
+          const approvalStillNeeded = (remainingActions ?? []).some((item: any) => item.status === "approval_required");
           await supabase.from("autonomous_engineer_runs").update({
-            status: success ? "completed" : "failed",
+            status: success ? (approvalStillNeeded ? "approval_required" : "completed") : "failed",
             completed_at: new Date().toISOString(),
             updated_at: new Date().toISOString(),
             ...(success ? {} : { error_message: "Automated deployment workflow failed. Review GitHub Actions before retrying." }),
