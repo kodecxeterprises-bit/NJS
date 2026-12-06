@@ -16,6 +16,8 @@ interface SupportTicket {
   created_at: string;
   updated_at?: string;
   last_reply_at?: string | null;
+  support_mode?: "ai" | "human" | "human_requested";
+  human_requested_at?: string | null;
 }
 
 interface SupportReply {
@@ -85,6 +87,7 @@ export const ContactPage: React.FC<ContactPageProps> = ({ onNavigate }) => {
   const [loadingConversation, setLoadingConversation] = useState(false);
   const [creatingTicket, setCreatingTicket] = useState(false);
   const [sendingReply, setSendingReply] = useState(false);
+  const [requestingHuman, setRequestingHuman] = useState(false);
   const [createSyncPending, setCreateSyncPending] = useState(false);
   const [replySyncPending, setReplySyncPending] = useState(false);
   const createInFlight = useRef(false);
@@ -203,6 +206,26 @@ export const ContactPage: React.FC<ContactPageProps> = ({ onNavigate }) => {
     window.history.replaceState({}, "", url);
 
     await loadConversation(ticket);
+  };
+
+  const requestHumanAgent = async () => {
+    if (!selectedTicket || requestingHuman || selectedTicket.support_mode === "human") return;
+    setRequestingHuman(true);
+    setError("");
+    setNotice("");
+    try {
+      const result = await apiFetch(
+        `/api/support/tickets/${encodeURIComponent(selectedTicket.id)}/handoff`,
+        { method: "POST" },
+      );
+      setNotice(result.message || "Your request for a human support agent has been added to the queue.");
+      await loadConversation(selectedTicket, true);
+      await loadTickets();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not request a human support agent.");
+    } finally {
+      setRequestingHuman(false);
+    }
   };
 
   const startNewTicket = () => {
@@ -384,7 +407,7 @@ export const ContactPage: React.FC<ContactPageProps> = ({ onNavigate }) => {
           <div>
             <h1 className="text-2xl sm:text-3xl font-bold">Your Support Desk</h1>
             <p className="text-sm text-on-surface-variant mt-1">
-              Track requests and chat with the NJS support team.
+              Gemini AI can help immediately. Request a human support agent whenever you need one.
             </p>
           </div>
           <button
@@ -477,6 +500,9 @@ export const ContactPage: React.FC<ContactPageProps> = ({ onNavigate }) => {
                   </p>
                   <p className="text-xs text-on-surface-variant mt-2">
                     {formatDate(ticket.last_reply_at || ticket.created_at)}
+                  </p>
+                  <p className="text-[10px] text-primary mt-1 font-semibold">
+                    {ticket.support_mode === "human_requested" ? "Human requested" : ticket.support_mode === "human" ? "Human agent" : "Gemini AI support"}
                   </p>
                 </button>
               ))}
@@ -591,12 +617,31 @@ export const ContactPage: React.FC<ContactPageProps> = ({ onNavigate }) => {
                     <p className="text-xs text-on-surface-variant mt-1">
                       Created {formatDate(selectedTicket.created_at)}
                     </p>
+                    <p className="text-xs text-primary mt-2 font-semibold">
+                      {selectedTicket.support_mode === "human_requested"
+                        ? "A human agent has been requested. The AI assistant is paused."
+                        : selectedTicket.support_mode === "human"
+                          ? "A human support agent has taken over this conversation."
+                          : "Gemini AI Support is assisting. You can request a human at any time."}
+                    </p>
                   </div>
-                  <span
-                    className={`text-xs px-3 py-2 rounded-full font-semibold ${statusStyle(selectedTicket.status)}`}
-                  >
-                    {statusLabels[selectedTicket.status] || selectedTicket.status}
-                  </span>
+                  <div className="flex flex-col items-end gap-2">
+                    <span
+                      className={`text-xs px-3 py-2 rounded-full font-semibold ${statusStyle(selectedTicket.status)}`}
+                    >
+                      {statusLabels[selectedTicket.status] || selectedTicket.status}
+                    </span>
+                    {selectedTicket.support_mode !== "human" && selectedTicket.support_mode !== "human_requested" && (
+                      <button
+                        type="button"
+                        onClick={requestHumanAgent}
+                        disabled={requestingHuman}
+                        className="text-xs font-bold text-primary hover:underline disabled:opacity-50"
+                      >
+                        {requestingHuman ? "Requesting..." : "Request a human"}
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
 
@@ -624,7 +669,7 @@ export const ContactPage: React.FC<ContactPageProps> = ({ onNavigate }) => {
                       >
                         <div className="flex items-center justify-between gap-4 mb-2">
                           <span className="text-xs font-bold">
-                            {reply.is_admin ? "NJS Support" : "You"}
+                            {reply.is_admin ? (reply.sender_name || "NJS Support") : "You"}
                           </span>
                                                     <span className="text-[10px] text-on-surface-variant opacity-70">
                             {formatDate(reply.created_at)}
@@ -700,8 +745,7 @@ export const ContactPage: React.FC<ContactPageProps> = ({ onNavigate }) => {
                   </div>
 
                   <p className="text-xs text-on-surface-variant mt-2">
-                    Replies are saved to this ticket and visible to the NJS
-                    support team.
+                    Replies are saved to this ticket. Gemini AI may respond while no human agent has taken over.
                   </p>
                 </form>
               )}
