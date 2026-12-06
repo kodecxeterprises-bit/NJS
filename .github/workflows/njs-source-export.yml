@@ -1,5 +1,6 @@
 name: NJS Source Export
 on:
+  workflow_dispatch:
   push:
     branches:
       - codex/njs-autonomous-engineer
