@@ -319,6 +319,7 @@ export default function AdminDashboardPage({ onNavigate }: AdminDashboardPagePro
         });
         if (!active) return;
         setSupportAgents(data.agents || []);
+        if (activeSection === "Support Inbox") await loadTickets();
         setAgentPresenceError("");
       } catch (err: any) {
         if (active) setAgentPresenceError(err?.message || "Agent presence could not be updated.");
@@ -333,7 +334,7 @@ export default function AdminDashboardPage({ onNavigate }: AdminDashboardPagePro
       active = false;
       window.clearInterval(interval);
     };
-  }, [request, agentPresence]);
+  }, [request, agentPresence, activeSection, loadTickets]);
 
   const loadTicketDetails = async (ticket: Ticket) => {
     selectedTicketIdRef.current = ticket.id;
@@ -1136,7 +1137,11 @@ export default function AdminDashboardPage({ onNavigate }: AdminDashboardPagePro
                           <span className="text-[10px] text-zinc-600">{formatDate(ticket.created_at)}</span>
                         </div>
                         <p className="text-[10px] text-indigo-300 mt-2 font-semibold">
-                          {ticket.support_mode === "human_requested" ? "Human requested" : ticket.support_mode === "human" ? "Human agent" : "Gemini AI support"}
+                          {ticket.support_mode === "human_requested"
+                            ? "Human requested · waiting for an available agent"
+                            : ticket.support_mode === "human"
+                              ? `Assigned to ${supportAgents.find((agent) => agent.agent_id === ticket.assigned_agent_id)?.name || "human support"}`
+                              : "Gemini AI support"}
                         </p>
                       </button>
                     ))}
@@ -1166,7 +1171,7 @@ export default function AdminDashboardPage({ onNavigate }: AdminDashboardPagePro
                               {selectedTicket.support_mode === "human_requested"
                                 ? "Human agent requested — awaiting takeover"
                                 : selectedTicket.support_mode === "human"
-                                  ? `Handled by ${supportAgents.find((agent) => agent.agent_id === selectedTicket.assigned_agent_id)?.name || "a human support agent"}`
+                                  ? `Assigned to ${supportAgents.find((agent) => agent.agent_id === selectedTicket.assigned_agent_id)?.name || "a human support agent"}`
                                   : "Gemini AI is handling this ticket"}
                             </p>
                           </div>
