@@ -210,6 +210,7 @@ export default function AdminDashboardPage({ onNavigate }: AdminDashboardPagePro
   const [engineerRuns, setEngineerRuns] = useState<any[]>([]);
   const [engineerLoading, setEngineerLoading] = useState(false);
   const [engineerRunning, setEngineerRunning] = useState(false);
+  const [monitoringTestRunning, setMonitoringTestRunning] = useState(false);
 
   const request = useCallback(async (url: string, options?: RequestInit) => {
     if (apiFetch) return apiFetch(url, options);
@@ -313,6 +314,27 @@ export default function AdminDashboardPage({ onNavigate }: AdminDashboardPagePro
     }
   };
 
+  const runMonitoringTest = async () => {
+    if (monitoringTestRunning) return;
+    setMonitoringTestRunning(true);
+    setError("");
+    setNotice("");
+    try {
+      const result = await request("/api/admin/autonomous-engineer", {
+        method: "POST",
+        body: JSON.stringify({ action: "test-monitoring" }),
+      });
+      setNotice(result.status === "duplicate_suppressed"
+        ? "The controlled monitoring test was already recorded within the last hour. Duplicate test suppressed."
+        : "Controlled monitoring test completed. The TEST incident has been recorded; review it below and check administrator notifications.");
+      await loadEngineer();
+    } catch (err: any) {
+      handleError(err);
+    } finally {
+      setMonitoringTestRunning(false);
+    }
+  };
+
   const refreshCurrent = useCallback(async () => {
     setLoading(true);
     setError("");
@@ -325,6 +347,8 @@ export default function AdminDashboardPage({ onNavigate }: AdminDashboardPagePro
         await loadBusinesses();
       } else if (activeSection === "Support Inbox") {
         await loadTickets();
+      } else if (activeSection === "Autonomous Engineer") {
+        await loadEngineer();
       }
     } catch (err) {
       handleError(err);
@@ -1331,8 +1355,18 @@ export default function AdminDashboardPage({ onNavigate }: AdminDashboardPagePro
                     <p className="text-xs uppercase tracking-wider text-indigo-400 font-semibold">Gemini · Engineering operations</p>
                     <h2 className="text-xl font-bold mt-2">NJS Autonomous Engineer</h2>
                     <p className="text-sm text-zinc-400 mt-2">Describe a technical issue. Gemini will review the available read-only diagnostics, explain likely causes, and propose a repair plan. This workspace is in Selective mode.</p>
+                    <p className="text-xs text-zinc-500 mt-2">The monitoring test submits synthetic HTTP 503 evidence only. It does not create a real outage or execute repairs.</p>
                   </div>
-                  <span className="shrink-0 rounded-full px-3 py-1.5 text-xs font-semibold bg-emerald-500/10 text-emerald-400">SELECTIVE MODE</span>
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <span className="rounded-full px-3 py-1.5 text-xs font-semibold bg-emerald-500/10 text-emerald-400">SELECTIVE MODE</span>
+                    <button
+                      onClick={runMonitoringTest}
+                      disabled={monitoringTestRunning || engineerRunning}
+                      className="px-4 py-2.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/20 text-amber-200 text-sm font-semibold disabled:opacity-40"
+                    >
+                      {monitoringTestRunning ? "Running test..." : "Run Monitoring Test"}
+                    </button>
+                  </div>
                 </div>
                 <div className="mt-6">
                   <label className="block text-sm font-medium text-zinc-300 mb-2">What should the engineer investigate?</label>
