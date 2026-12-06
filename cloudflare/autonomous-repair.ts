@@ -275,6 +275,24 @@ export async function advanceApprovedRepairActions(
       }
       const checks = await github(env, "/repos/" + repository + "/commits/" + pr.head.sha + "/check-runs");
       const checkRuns = checks.check_runs ?? [];
+      const failedCheck = checkRuns.find((check: any) =>
+        check.status === "completed" && check.conclusion !== "success"
+      );
+      if (failedCheck) {
+        await supabase.from("autonomous_engineer_actions").update({
+          status: "failed",
+          result: { error: "A required GitHub check did not pass.", failedCheck: String(failedCheck.name ?? "CI check"), conclusion: failedCheck.conclusion },
+          updated_at: new Date().toISOString(),
+        }).eq("id", action.id);
+        await supabase.from("autonomous_engineer_runs").update({
+          status: "failed",
+          error_message: "Automated repair pull request did not pass CI. No merge or production deployment was performed.",
+          completed_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        }).eq("id", action.run_id);
+        results.push({ actionId: action.id, status: "ci_failed" });
+        continue;
+      }
       const allChecksPassed = checkRuns.length > 0 && checkRuns.every((check: any) => check.status === "completed" && check.conclusion === "success");
       if (!allChecksPassed) {
         results.push({ actionId: action.id, status: "waiting_for_checks" });
