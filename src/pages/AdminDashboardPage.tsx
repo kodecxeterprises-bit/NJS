@@ -304,13 +304,31 @@ export default function AdminDashboardPage({ onNavigate }: AdminDashboardPagePro
         method: "POST",
         body: JSON.stringify({ task: engineerTask.trim() }),
       });
-      setNotice("Investigation completed. Review the diagnosis and approval-gated recommendations below.");
+      setNotice("Investigation completed. Review the diagnosis, repair pull request, and any approval requests below.");
       setEngineerTask("");
       await loadEngineer();
     } catch (err: any) {
       handleError(err);
     } finally {
       setEngineerRunning(false);
+    }
+  };
+
+  const decideRepairAction = async (actionId: string, decision: "approve-repair" | "reject-repair") => {
+    setActionLoading(actionId);
+    setError("");
+    setNotice("");
+    try {
+      const result = await request("/api/admin/autonomous-engineer", {
+        method: "POST",
+        body: JSON.stringify({ action: decision, actionId }),
+      });
+      setNotice(result.message || (decision === "approve-repair" ? "Repair approved." : "Repair rejected."));
+      await loadEngineer();
+    } catch (err: any) {
+      handleError(err);
+    } finally {
+      setActionLoading("");
     }
   };
 
@@ -1379,7 +1397,7 @@ export default function AdminDashboardPage({ onNavigate }: AdminDashboardPagePro
                     className="w-full bg-[#09090f] border border-white/10 rounded-xl p-4 text-sm outline-none focus:border-indigo-500 resize-y"
                   />
                   <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mt-3">
-                    <p className="text-xs text-zinc-500">Read-only checks: NJS Worker reachability, Supabase health counts, and recent GitHub Actions runs. No production data is sent to Gemini.</p>
+                    <p className="text-xs text-zinc-500">The engineer can inspect allowlisted source files, open repair pull requests, run CI, and deploy eligible low-risk UI fixes after checks pass. Sensitive backend, billing, authentication, database, and security changes require your approval.</p>
                     <button
                       onClick={runEngineer}
                       disabled={engineerRunning || engineerTask.trim().length < 10}
@@ -1426,6 +1444,32 @@ export default function AdminDashboardPage({ onNavigate }: AdminDashboardPagePro
                             <span className="text-[11px] text-amber-300">{action.requires_approval ? "Approval required" : "Diagnostic only"}</span>
                           </div>
                           <p className="text-sm text-zinc-400 mt-2">{action.description}</p>
+                          {action.payload?.pullRequestUrl && (
+                            <a href={action.payload.pullRequestUrl} target="_blank" rel="noreferrer" className="inline-flex mt-3 text-sm text-indigo-300 hover:text-indigo-200 underline">
+                              Open repair pull request #{action.payload.pullRequestNumber}
+                            </a>
+                          )}
+                          {action.action_type === "create_pull_request" && action.status === "approval_required" && (
+                            <div className="flex flex-wrap gap-2 mt-3">
+                              <button
+                                onClick={() => decideRepairAction(action.id, "approve-repair")}
+                                disabled={actionLoading === action.id}
+                                className="px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold disabled:opacity-50"
+                              >
+                                {actionLoading === action.id ? "Saving..." : "Approve merge & deploy"}
+                              </button>
+                              <button
+                                onClick={() => decideRepairAction(action.id, "reject-repair")}
+                                disabled={actionLoading === action.id}
+                                className="px-3 py-2 rounded-lg bg-red-500/10 hover:bg-red-500/20 text-red-300 text-xs font-semibold disabled:opacity-50"
+                              >
+                                Reject repair
+                              </button>
+                            </div>
+                          )}
+                          {action.action_type === "create_pull_request" && action.status === "executing" && (
+                            <p className="text-xs text-amber-300 mt-3">Waiting for CI checks and deployment verification.</p>
+                          )}
                         </div>
                       ))}
                     </div>
@@ -1443,7 +1487,7 @@ export default function AdminDashboardPage({ onNavigate }: AdminDashboardPagePro
                       </div>
                     </div>
                   )}
-                  <p className="text-xs text-zinc-500">No infrastructure changes have been executed. All repair, deployment, billing, security, and database actions remain approval-gated.</p>
+                  <p className="text-xs text-zinc-500">Sensitive backend, billing, authentication, database and security changes require administrator approval. Eligible low-risk UI repairs can merge after passing CI and are deployed through the health-checked production workflow.</p>
                 </article>
               ))}
             </section>
