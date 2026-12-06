@@ -161,8 +161,8 @@ async function collectDiagnostics(env: EngineerEnv, supabase: ReturnType<typeof 
                 type: "string",
                 value: "njs",
               }],
+              limit: 20,
             },
-            limit: 20,
           }),
           signal: AbortSignal.timeout(12_000),
         },
@@ -175,8 +175,8 @@ async function collectDiagnostics(env: EngineerEnv, supabase: ReturnType<typeof 
         const events = body.result?.events?.events ?? [];
         const redact = (value: unknown) => String(value ?? "")
           .replace(/Bearer\s+[A-Za-z0-9._~+/-]+=*/gi, "Bearer [REDACTED]")
-          .replace(/(api[_-]?key|secret|token|password|authorization)(["'\\s:=]+)[^"'\\s,}]+/gi, "$1$2[REDACTED]")
-          .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}/gi, "[REDACTED_EMAIL]")
+          .replace(/(api[_-]?key|secret|token|password|authorization)(["'\s:=]+)[^"'\s,}]+/gi, "$1$2[REDACTED]")
+          .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, "[REDACTED_EMAIL]")
           .slice(0, 500);
         const recentEvents = events.slice(0, 12).map((event) => {
           const metadata = event["$metadata"] ?? {};
