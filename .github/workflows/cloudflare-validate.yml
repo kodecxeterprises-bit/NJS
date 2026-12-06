@@ -73,6 +73,7 @@ jobs:
           test -s cloudflare/billing-routes.ts
           test -s cloudflare/support-routes.ts
           test -s cloudflare/autonomous-engineer.ts
+          test -s cloudflare/autonomous-repair.ts
 
           if grep -q '/src/main.tsx' dist/index.html; then
             echo "ERROR: Production HTML references source code."
