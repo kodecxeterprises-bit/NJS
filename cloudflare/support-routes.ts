@@ -744,6 +744,9 @@ export async function handleCustomerSupportHandoff(
   if (ticket.support_mode === "human") {
     return json({ success: true, supportMode: "human", message: "A human support agent is already handling this ticket." });
   }
+  if (ticket.support_mode === "human_requested") {
+    return json({ success: true, supportMode: "human_requested", message: "Your request for a human support agent is already in the queue." });
+  }
 
   const updated = await requestHumanSupport(auth.supabase, ticketId);
   if (!updated) return json({ error: "We could not request a human agent. Please try again." }, 503);
