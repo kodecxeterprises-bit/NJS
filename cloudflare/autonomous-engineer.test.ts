@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { normalizeRecommendation } from "./autonomous-engineer";
+import { isSensitiveRepairRequest } from "./autonomous-repair";
 
 test("the model cannot self-approve a pull request action", () => {
   const action = normalizeRecommendation({
@@ -36,4 +37,25 @@ test("unknown action types are downgraded to approval-gated other actions", () =
   });
   assert.equal(action?.actionType, "other");
   assert.equal(action?.requiresApproval, true);
+});
+
+test("safety exclusions do not turn a harmless investigation into a sensitive repair", () => {
+  const task = [
+    "Investigate why the dashboard returns an intermittent 503 error.",
+    "Do not modify authentication, authorization, billing, Paystack, customer data, database schemas, secrets, security policies, or deployment configuration without explicit administrator approval.",
+  ].join(" ");
+  assert.equal(isSensitiveRepairRequest("technical", task), false);
+});
+
+test("a direct request to repair a login failure remains approval-gated", () => {
+  assert.equal(isSensitiveRepairRequest("technical", "Please fix the login failure affecting business users."), true);
+});
+
+test("a reported authentication symptom remains approval-gated", () => {
+  assert.equal(isSensitiveRepairRequest("technical", "The authentication flow is broken for returning users."), true);
+});
+
+test("billing and account categories always require manual review", () => {
+  assert.equal(isSensitiveRepairRequest("billing", "Investigate a page rendering issue."), true);
+  assert.equal(isSensitiveRepairRequest("account", "Investigate a page rendering issue."), true);
 });
