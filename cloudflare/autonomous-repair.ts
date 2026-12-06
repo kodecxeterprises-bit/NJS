@@ -25,15 +25,16 @@ function parseJson(raw: string): any | null {
 function safePath(path: string): boolean {
   if (!path || path.length > 240 || path.startsWith("/") || path.includes("..") || path.includes("\\") || path.includes("\0")) return false;
   if (!/^(cloudflare|src)\/[A-Za-z0-9_./-]+\.(ts|tsx|js|jsx|css)$/.test(path)) return false;
-  const blocked = /(^|\/)(admin|auth|billing|security|migrations|supabase|\.github)(\/|$)|(^|\/)(worker|autonomous-engineer|autonomous-repair|support-routes|support-ai)\.(ts|tsx|js)$/i;
+  const blocked = /(^|\/)(admin|auth|billing|security|migrations|supabase|\.github)(\/|$)|(^|\/)(admin-routes|billing-routes|billing-database\.types|worker|autonomous-engineer|autonomous-repair|support-routes|support-ai|ai-provider|openai)\.(ts|tsx|js)$/i;
   return !blocked.test(path);
 }
 
 function autoMergeSafe(paths: string[]): boolean {
+  // Unattended merge is limited to shared UI components. Pages, API handlers,
+  // auth flows, billing, account settings and business logic always need approval.
   return paths.length > 0 && paths.every((path) =>
-    /^(src\/components|src\/pages)\//.test(path) &&
-    !/(^|\/)(admin|auth)(\/|$)/i.test(path) &&
-    !/(billing|payment|subscription|security|permission|session|token)/i.test(path)
+    /^src\/components\//.test(path) &&
+    !/(admin|auth|billing|payment|subscription|security|permission|session|token|profile|settings|message|connection|support|notification)/i.test(path)
   );
 }
 
