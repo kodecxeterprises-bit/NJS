@@ -253,10 +253,10 @@ export async function advanceApprovedRepairActions(
     const payload = action.payload ?? {};
     try {
       if (payload.merged && !payload.deploymentRunId) {
-        const workflowRuns = await github(env, "/repos/" + repository + "/actions/workflows/validate-njs.yml/runs?branch=codex%2Fsupabase-auth-migration&event=workflow_dispatch&per_page=5");
+        const workflowRuns = await github(env, "/repos/" + repository + "/actions/workflows/validate-njs.yml/runs?branch=codex%2Fsupabase-auth-migration&event=push&per_page=5");
         const dispatchTime = Date.parse(String(payload.deploymentDispatchedAt ?? ""));
         const matchingRun = (workflowRuns.workflow_runs ?? []).find((run: any) =>
-          Date.parse(String(run.created_at ?? "")) >= dispatchTime - 30_000
+          (String(run.head_sha ?? "") === String(payload.mergeSha ?? "") || Date.parse(String(run.created_at ?? "")) >= dispatchTime - 30_000)
         );
         if (matchingRun) {
           const nextPayload = { ...payload, deploymentRunId: matchingRun.id };
@@ -373,21 +373,7 @@ export async function advanceApprovedRepairActions(
         body: JSON.stringify({ merge_method: "squash", sha: pr.head.sha }),
       });
       if (!merged.merged) throw new Error("GitHub did not confirm the repair merge.");
-      const deploymentDispatchStartedAt = new Date().toISOString();
-      const dispatch = await fetch("https://api.github.com/repos/" + repository + "/actions/workflows/validate-njs.yml/dispatches", {
-        method: "POST",
-        headers: {
-          Accept: "application/vnd.github+json",
-          Authorization: "Bearer " + env.NJS_GITHUB_ACTIONS_TOKEN,
-          "Content-Type": "application/json",
-          "User-Agent": "NJS-Autonomous-Engineer",
-          "X-GitHub-Api-Version": "2022-11-28",
-        },
-        body: JSON.stringify({ ref: "codex/supabase-auth-migration" }),
-        signal: AbortSignal.timeout(20_000),
-      });
-      if (!dispatch.ok) throw new Error("Repair merged, but production deployment workflow could not be dispatched (HTTP " + dispatch.status + ").");
-      const updatedPayload = { ...payload, merged: true, mergeSha: merged.sha ?? null, deploymentDispatchedAt: deploymentDispatchStartedAt };
+      const updatedPayload = { ...payload, merged: true, mergeSha: merged.sha ?? null, deploymentDispatchedAt: new Date().toISOString() };
       await supabase.from("autonomous_engineer_actions").update({
         status: "executing",
         payload: updatedPayload,
