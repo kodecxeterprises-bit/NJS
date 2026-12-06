@@ -1,0 +1,39 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { normalizeRecommendation } from "./autonomous-engineer";
+
+test("the model cannot self-approve a pull request action", () => {
+  const action = normalizeRecommendation({
+    actionType: "create_pull_request",
+    title: "Create a repair PR",
+    description: "Prepare a narrow fix and run CI.",
+    riskLevel: "low",
+    requiresApproval: false,
+  });
+  assert.equal(action?.requiresApproval, true);
+  assert.equal(action?.status, "approval_required");
+  assert.match(String(action?.approvalReason), /explicit approval/i);
+});
+
+test("diagnostic recommendations do not require infrastructure approval", () => {
+  const action = normalizeRecommendation({
+    actionType: "diagnostic",
+    title: "Inspect failed workflow",
+    description: "Read the failed workflow summary.",
+    riskLevel: "low",
+  });
+  assert.equal(action?.requiresApproval, false);
+  assert.equal(action?.status, "proposed");
+});
+
+test("unknown action types are downgraded to approval-gated other actions", () => {
+  const action = normalizeRecommendation({
+    actionType: "delete_production_database",
+    title: "Cleanup",
+    description: "This should never be executable.",
+    riskLevel: "critical",
+    requiresApproval: false,
+  });
+  assert.equal(action?.actionType, "other");
+  assert.equal(action?.requiresApproval, true);
+});
