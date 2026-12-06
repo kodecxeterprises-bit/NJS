@@ -237,7 +237,7 @@ export async function advanceApprovedRepairActions(
   const repository = env.NJS_GITHUB_REPOSITORY?.trim() || DEFAULT_REPOSITORY;
   const { data: actions, error } = await supabase
     .from("autonomous_engineer_actions")
-    .select("id, run_id, status, requires_approval, payload, title")
+    .select("id, run_id, status, requires_approval, payload, title, created_at")
     .eq("action_type", "create_pull_request")
     .in("status", ["executing", "approved"])
     .order("created_at", { ascending: true })
@@ -258,6 +258,19 @@ export async function advanceApprovedRepairActions(
           const nextPayload = { ...payload, deploymentRunId: matchingRun.id };
           await supabase.from("autonomous_engineer_actions").update({ payload: nextPayload, updated_at: new Date().toISOString() }).eq("id", action.id);
           results.push({ actionId: action.id, status: "deployment_running" });
+        } else if (Date.now() - dispatchTime > 20 * 60 * 1000) {
+          await supabase.from("autonomous_engineer_actions").update({
+            status: "failed",
+            result: { error: "Deployment workflow was not observed after dispatch." },
+            updated_at: new Date().toISOString(),
+          }).eq("id", action.id);
+          await supabase.from("autonomous_engineer_runs").update({
+            status: "failed",
+            error_message: "Production deployment workflow did not start after the repair merge.",
+            completed_at: new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+          }).eq("id", action.run_id);
+          results.push({ actionId: action.id, status: "deployment_not_started" });
         } else {
           results.push({ actionId: action.id, status: "waiting_for_deployment_run" });
         }
@@ -286,6 +299,17 @@ export async function advanceApprovedRepairActions(
 
       const pr = await github(env, "/repos/" + repository + "/pulls/" + payload.pullRequestNumber);
       if (pr.state !== "open") {
+        await supabase.from("autonomous_engineer_actions").update({
+          status: "failed",
+          result: { error: "Repair pull request was closed before the engineer could merge it." },
+          updated_at: new Date().toISOString(),
+        }).eq("id", action.id);
+        await supabase.from("autonomous_engineer_runs").update({
+          status: "failed",
+          error_message: "Repair pull request was closed before merge; no production deployment was performed.",
+          completed_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        }).eq("id", action.run_id);
         results.push({ actionId: action.id, status: "pull_request_closed" });
         continue;
       }
