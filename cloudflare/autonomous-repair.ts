@@ -90,6 +90,9 @@ export async function createSupportRepairPullRequest(
 ) {
   const repository = env.NJS_GITHUB_REPOSITORY?.trim() || DEFAULT_REPOSITORY;
   const [owner, name, extra] = repository.split("/");
+  if (["billing", "account"].includes(input.category)) {
+    return { created: false, reason: "sensitive_category_requires_manual_review" };
+  }
   if (!owner || !name || extra) throw new Error("Invalid NJS GitHub repository configuration.");
   const base = DEFAULT_BASE;
   const token = env.NJS_GITHUB_ACTIONS_TOKEN?.trim();
