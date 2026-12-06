@@ -10,7 +10,7 @@ on:
       - codex/njs-auto-repair-*
   pull_request:
     branches:
-      - main
+      - codex/supabase-auth-migration
 
 permissions:
   contents: read
