@@ -6,6 +6,7 @@ import {
   handleCustomerSupportTickets,
   handleCustomerSupportTicket,
   handleCustomerSupportReply,
+  handleCustomerSupportHandoff,
   handleAdminSupportGet,
   handleAdminSupportPost,
 } from "./support-routes";
@@ -972,7 +973,7 @@ export default {
       }
 
       const supportTicketMatch = url.pathname.match(
-        /^\/api\/support\/tickets\/([^/]+)(\/replies)?$/
+        /^\/api\/support\/tickets\/([^/]+)(\/replies|\/handoff)?$/
       );
 
       if (supportTicketMatch) {
@@ -984,7 +985,11 @@ export default {
           return json({ error: "Invalid ticket ID." }, 400);
         }
 
-        if (supportTicketMatch[2]) {
+        if (supportTicketMatch[2] === "/handoff") {
+          return await handleCustomerSupportHandoff(request, env, ticketId);
+        }
+
+        if (supportTicketMatch[2] === "/replies") {
           return await handleCustomerSupportReply(request, env, ticketId);
         }
 
