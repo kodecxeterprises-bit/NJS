@@ -957,6 +957,14 @@ export async function handleAdminSupportPost(
       }, outcome.uncertain ? 503 : 500);
     }
 
+    const timestampSynced = await finalizeReplyTimestamp(
+      auth.supabase,
+      ticketId,
+      outcome.reply.created_at,
+      undefined,
+      "waiting_on_user",
+    );
+
     const { error: takeoverError } = await auth.supabase
       .from("support_tickets")
       .update({
@@ -966,14 +974,6 @@ export async function handleAdminSupportPost(
       })
       .eq("id", ticketId);
     if (takeoverError) console.error("Admin reply saved but human takeover state could not be updated:", takeoverError.message);
-
-    const timestampSynced = await finalizeReplyTimestamp(
-      auth.supabase,
-      ticketId,
-      outcome.reply.created_at,
-      undefined,
-      "waiting_on_user",
-    );
     if (!timestampSynced) {
       return json({
         success: true,
