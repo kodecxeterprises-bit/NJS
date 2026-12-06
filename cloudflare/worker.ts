@@ -1067,7 +1067,7 @@ export default {
     }
   },
 
-  async scheduled(controller: ScheduledController, env: Env, _ctx: ExecutionContext): Promise<void> {
+  async scheduled(controller: { cron: string }, env: Env, _ctx: unknown): Promise<void> {
     console.log("[NJS Autonomous Engineer] Cron triggered:", controller.cron);
     await runScheduledAutonomousMonitoring(env);
   },
