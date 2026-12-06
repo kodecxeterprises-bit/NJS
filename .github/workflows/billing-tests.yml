@@ -4,7 +4,6 @@ on:
   workflow_dispatch:
   push:
     branches:
-      - codex/supabase-auth-migration
       - codex/njs-autonomous-engineer
       - codex/njs-auto-repair-*
     paths:
@@ -15,7 +14,7 @@ on:
       - ".github/workflows/billing-tests.yml"
   pull_request:
     branches:
-      - codex/supabase-auth-migration
+      - codex/njs-autonomous-engineer
     paths:
       - "cloudflare/**"
       - "src/**"
