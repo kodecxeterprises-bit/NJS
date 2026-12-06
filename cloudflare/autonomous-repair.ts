@@ -321,15 +321,17 @@ export async function advanceApprovedRepairActions(
         results.push({ actionId: action.id, status: "pull_request_closed" });
         continue;
       }
-      const checks = await github(env, "/repos/" + repository + "/commits/" + pr.head.sha + "/check-runs");
-      const checkRuns = checks.check_runs ?? [];
-      const failedCheck = checkRuns.find((check: any) =>
-        check.status === "completed" && check.conclusion !== "success"
-      );
+      // Use Actions run results rather than the Checks API: the configured fine-grained
+      // token has Actions read/write, while a separate Checks permission is unavailable.
+      const checks = await github(env, "/repos/" + repository + "/actions/runs?head_sha=" + encodeURIComponent(pr.head.sha) + "&event=pull_request&per_page=100");
+      const workflowRuns = checks.workflow_runs ?? [];
+      const requiredWorkflowNames = ["NJS Cloudflare Validation", "NJS Billing Tests"];
+      const latestChecks = requiredWorkflowNames.map((name) => workflowRuns.find((run: any) => run.name === name));
+      const failedCheck = latestChecks.find((run: any) => run?.status === "completed" && run.conclusion !== "success");
       if (failedCheck) {
         await supabase.from("autonomous_engineer_actions").update({
           status: "failed",
-          result: { error: "A required GitHub check did not pass.", failedCheck: String(failedCheck.name ?? "CI check"), conclusion: failedCheck.conclusion },
+          result: { error: "A required GitHub Actions workflow did not pass.", failedWorkflow: String(failedCheck.name ?? "CI workflow"), conclusion: failedCheck.conclusion },
           updated_at: new Date().toISOString(),
         }).eq("id", action.id);
         await supabase.from("autonomous_engineer_runs").update({
@@ -341,7 +343,8 @@ export async function advanceApprovedRepairActions(
         results.push({ actionId: action.id, status: "ci_failed" });
         continue;
       }
-      const allChecksPassed = checkRuns.length > 0 && checkRuns.every((check: any) => check.status === "completed" && check.conclusion === "success");
+      const allChecksPassed = latestChecks.length === requiredWorkflowNames.length &&
+        latestChecks.every((run: any) => run && run.status === "completed" && run.conclusion === "success");
       if (!allChecksPassed) {
         const ageMs = Date.now() - Date.parse(String(action.created_at ?? ""));
         if (Number.isFinite(ageMs) && ageMs > 2 * 60 * 60 * 1000) {
