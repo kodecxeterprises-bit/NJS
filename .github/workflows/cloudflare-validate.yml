@@ -5,12 +5,11 @@ on:
   workflow_dispatch:
   push:
     branches:
-      - codex/supabase-auth-migration
       - codex/njs-autonomous-engineer
       - codex/njs-auto-repair-*
   pull_request:
     branches:
-      - codex/supabase-auth-migration
+      - codex/njs-autonomous-engineer
 
 permissions:
   contents: read
