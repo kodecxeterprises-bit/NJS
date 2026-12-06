@@ -362,19 +362,25 @@ export async function runScheduledAutonomousMonitoring(env: EngineerEnv, options
     ? "cloudflare-test-simulation"
     : incidentFingerprint(failures);
   const marker = "[incident:" + fingerprint + "]";
-  const since = new Date(Date.now() - 60 * 60 * 1000).toISOString();
-  const { data: existing, error: dedupeError } = await supabase
-    .from("autonomous_engineer_runs")
-    .select("id")
-    .eq("source", "monitoring")
-    .gte("created_at", since)
-    .ilike("task", "%" + marker + "%")
-    .limit(1);
 
-  if (dedupeError) throw new Error("Could not check monitoring incident deduplication.");
-  if (existing?.length) {
-    console.log("[NJS Autonomous Engineer] Existing incident suppressed:", fingerprint);
-    return { success: true, status: "duplicate_suppressed", fingerprint };
+  // Administrator-triggered test runs are intentional repeatable checks.
+  // Keep deduplication for live monitoring incidents only, so a recent test
+  // cannot block a fresh test request or leave the dashboard showing stale data.
+  if (!options.testMode) {
+    const since = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+    const { data: existing, error: dedupeError } = await supabase
+      .from("autonomous_engineer_runs")
+      .select("id")
+      .eq("source", "monitoring")
+      .gte("created_at", since)
+      .ilike("task", "%" + marker + "%")
+      .limit(1);
+
+    if (dedupeError) throw new Error("Could not check monitoring incident deduplication.");
+    if (existing?.length) {
+      console.log("[NJS Autonomous Engineer] Existing incident suppressed:", fingerprint);
+      return { success: true, status: "duplicate_suppressed", fingerprint };
+    }
   }
 
   const { data: admins, error: adminsError } = await supabase.auth.admin.listUsers({ page: 1, perPage: 100 });
