@@ -110,7 +110,12 @@ export async function maybeAutoReplySupportTicket(
   }
 
   if (!env.GEMINI_API_KEY?.trim()) {
-    return { handled: false, mode: "ai", unavailable: true };
+    const escalated = await requestHuman(
+      db,
+      ticket.id,
+      "Our automated support assistant is temporarily unavailable, so I've queued this conversation for a human NJS support agent. They'll follow up here.",
+    );
+    return { handled: escalated, mode: escalated ? "human_requested" : "ai", unavailable: true };
   }
 
   const conversation = [...latestRows].reverse().map((item: any) => {
@@ -186,7 +191,7 @@ export async function requestHumanSupport(db: any, ticketId: string) {
       human_requested_at: new Date().toISOString(),
     })
     .eq("id", ticketId)
-    .neq("support_mode", "human")
+    .eq("support_mode", "ai")
     .select("id")
     .maybeSingle();
 
