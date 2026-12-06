@@ -6,6 +6,11 @@ on:
   push:
     branches:
       - codex/supabase-auth-migration
+      - codex/njs-autonomous-engineer
+      - codex/njs-auto-repair-*
+  pull_request:
+    branches:
+      - codex/supabase-auth-migration
 
 permissions:
   contents: read
@@ -67,6 +72,8 @@ jobs:
           test -s cloudflare/app-routes.ts
           test -s cloudflare/billing-routes.ts
           test -s cloudflare/support-routes.ts
+          test -s cloudflare/autonomous-engineer.ts
+          test -s cloudflare/autonomous-repair.ts
 
           if grep -q '/src/main.tsx' dist/index.html; then
             echo "ERROR: Production HTML references source code."

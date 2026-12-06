@@ -13,7 +13,7 @@ type Section =
   | "Overview" | "Users" | "Businesses" | "Messages" | "Connections"
   | "Support Inbox" | "Verifications" | "Reports & Moderation"
   | "Discovery & Content" | "Analytics" | "Activity Logs"
-  | "Security & Permissions" | "Platform Settings" | "Billing Diagnostics";
+  | "Security & Permissions" | "Platform Settings" | "Autonomous Engineer" | "Billing Diagnostics";
 
 type TicketStatus = "open" | "in_progress" | "waiting_on_user" | "resolved" | "closed";
 type TicketPriority = "low" | "normal" | "high" | "urgent";
@@ -109,6 +109,7 @@ const sections: { name: Section; icon: string; group: string }[] = [
   { name: "Activity Logs", icon: "history", group: "INSIGHTS" },
   { name: "Security & Permissions", icon: "security", group: "SYSTEM" },
   { name: "Platform Settings", icon: "settings", group: "SYSTEM" },
+  { name: "Autonomous Engineer", icon: "smart_toy", group: "SYSTEM" },
   { name: "Billing Diagnostics", icon: "payments", group: "SYSTEM" },
 ];
 
@@ -205,6 +206,12 @@ export default function AdminDashboardPage({ onNavigate }: AdminDashboardPagePro
   const [supportAgents, setSupportAgents] = useState<SupportAgent[]>([]);
   const [agentPresenceLoading, setAgentPresenceLoading] = useState(true);
   const [agentPresenceError, setAgentPresenceError] = useState("");
+  const [engineerTask, setEngineerTask] = useState("");
+  const [engineerRuns, setEngineerRuns] = useState<any[]>([]);
+  const [engineerIntegrations, setEngineerIntegrations] = useState<any>(null);
+  const [engineerLoading, setEngineerLoading] = useState(false);
+  const [engineerRunning, setEngineerRunning] = useState(false);
+  const [monitoringTestRunning, setMonitoringTestRunning] = useState(false);
 
   const request = useCallback(async (url: string, options?: RequestInit) => {
     if (apiFetch) return apiFetch(url, options);
@@ -277,6 +284,77 @@ export default function AdminDashboardPage({ onNavigate }: AdminDashboardPagePro
     setAuthorized(true);
   }, [request, businessSearch, businessPage]);
 
+  const loadEngineer = useCallback(async () => {
+    setEngineerLoading(true);
+    try {
+      const data = await request("/api/admin/autonomous-engineer");
+      setEngineerRuns(data.runs || []);
+      setEngineerIntegrations(data.integrations || null);
+      setAuthorized(true);
+    } finally {
+      setEngineerLoading(false);
+    }
+  }, [request]);
+
+  const runEngineer = async () => {
+    if (engineerTask.trim().length < 10 || engineerRunning) return;
+    setEngineerRunning(true);
+    setError("");
+    setNotice("");
+    try {
+      await request("/api/admin/autonomous-engineer", {
+        method: "POST",
+        body: JSON.stringify({ task: engineerTask.trim() }),
+      });
+      setNotice("Investigation completed. Review the diagnosis, repair pull request, and any approval requests below.");
+      setEngineerTask("");
+      await loadEngineer();
+    } catch (err: any) {
+      handleError(err);
+    } finally {
+      setEngineerRunning(false);
+    }
+  };
+
+  const decideRepairAction = async (actionId: string, decision: "approve-repair" | "reject-repair") => {
+    setActionLoading(actionId);
+    setError("");
+    setNotice("");
+    try {
+      const result = await request("/api/admin/autonomous-engineer", {
+        method: "POST",
+        body: JSON.stringify({ action: decision, actionId }),
+      });
+      setNotice(result.message || (decision === "approve-repair" ? "Repair approved." : "Repair rejected."));
+      await loadEngineer();
+    } catch (err: any) {
+      handleError(err);
+    } finally {
+      setActionLoading("");
+    }
+  };
+
+  const runMonitoringTest = async () => {
+    if (monitoringTestRunning) return;
+    setMonitoringTestRunning(true);
+    setError("");
+    setNotice("");
+    try {
+      const result = await request("/api/admin/autonomous-engineer", {
+        method: "POST",
+        body: JSON.stringify({ action: "test-monitoring" }),
+      });
+      setNotice(result.status === "duplicate_suppressed"
+        ? "The controlled monitoring test was already recorded within the last hour. Duplicate test suppressed."
+        : "Controlled monitoring test completed. The TEST incident has been recorded; review it below and check administrator notifications.");
+      await loadEngineer();
+    } catch (err: any) {
+      handleError(err);
+    } finally {
+      setMonitoringTestRunning(false);
+    }
+  };
+
   const refreshCurrent = useCallback(async () => {
     setLoading(true);
     setError("");
@@ -289,13 +367,15 @@ export default function AdminDashboardPage({ onNavigate }: AdminDashboardPagePro
         await loadBusinesses();
       } else if (activeSection === "Support Inbox") {
         await loadTickets();
+      } else if (activeSection === "Autonomous Engineer") {
+        await loadEngineer();
       }
     } catch (err) {
       handleError(err);
     } finally {
       setLoading(false);
     }
-  }, [activeSection, loadOverview, loadTickets, loadUsers, loadBusinesses]);
+  }, [activeSection, loadOverview, loadTickets, loadUsers, loadBusinesses, loadEngineer]);
 
   useEffect(() => {
     refreshCurrent();
@@ -1287,6 +1367,145 @@ export default function AdminDashboardPage({ onNavigate }: AdminDashboardPagePro
             </section>
           )}
 
+          {activeSection === "Autonomous Engineer" && (
+            <section className="space-y-5">
+              <div className="bg-[#14141d] border border-white/5 rounded-2xl p-5 sm:p-7">
+                <div className="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-5">
+                  <div className="max-w-2xl">
+                    <p className="text-xs uppercase tracking-wider text-indigo-400 font-semibold">Gemini · Engineering operations</p>
+                    <h2 className="text-xl font-bold mt-2">NJS Autonomous Engineer</h2>
+                    <p className="text-sm text-zinc-400 mt-2">Describe a technical issue. The engineer investigates support reports, inspects allowlisted source files, prepares repair pull requests, runs CI, and deploys eligible low-risk fixes. Sensitive changes remain approval-gated.</p>
+                    <p className="text-xs text-zinc-500 mt-2">The monitoring test submits synthetic HTTP 503 evidence only. It does not create a real outage or execute repairs.</p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <span className="rounded-full px-3 py-1.5 text-xs font-semibold bg-emerald-500/10 text-emerald-400">SELECTIVE MODE</span>
+                    <button
+                      onClick={runMonitoringTest}
+                      disabled={monitoringTestRunning || engineerRunning}
+                      className="px-4 py-2.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/20 text-amber-200 text-sm font-semibold disabled:opacity-40"
+                    >
+                      {monitoringTestRunning ? "Running test..." : "Run Monitoring Test"}
+                    </button>
+                  </div>
+                </div>
+                <div className="flex flex-wrap gap-2 mt-4">
+                  <span className={`rounded-full px-3 py-1.5 text-xs ${engineerIntegrations?.github?.writeAccess ? "bg-emerald-500/10 text-emerald-400" : "bg-amber-500/10 text-amber-300"}`}>
+                    GitHub write access: {engineerIntegrations?.github?.writeAccess ? "Connected" : "Not confirmed"}
+                  </span>
+                  <span className={`rounded-full px-3 py-1.5 text-xs ${engineerIntegrations?.gemini ? "bg-emerald-500/10 text-emerald-400" : "bg-amber-500/10 text-amber-300"}`}>
+                    AI provider: {engineerIntegrations?.gemini ? "Connected" : "Check configuration"}
+                  </span>
+                  <span className={`rounded-full px-3 py-1.5 text-xs ${engineerIntegrations?.cloudflareLogs ? "bg-emerald-500/10 text-emerald-400" : "bg-amber-500/10 text-amber-300"}`}>
+                    Cloudflare telemetry: {engineerIntegrations?.cloudflareLogs ? "Configured" : "Not configured"}
+                  </span>
+                </div>
+                <div className="mt-6">
+                  <label className="block text-sm font-medium text-zinc-300 mb-2">What should the engineer investigate?</label>
+                  <textarea
+                    value={engineerTask}
+                    onChange={(event) => setEngineerTask(event.target.value)}
+                    rows={4}
+                    maxLength={4000}
+                    placeholder="Example: Customers are seeing intermittent errors when opening the NJS AI Assistant. Investigate likely causes and recommend a safe fix."
+                    className="w-full bg-[#09090f] border border-white/10 rounded-xl p-4 text-sm outline-none focus:border-indigo-500 resize-y"
+                  />
+                  <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mt-3">
+                    <p className="text-xs text-zinc-500">The engineer can inspect allowlisted source files, open repair pull requests, run CI, and deploy eligible low-risk UI fixes after checks pass. Sensitive backend, billing, authentication, database, and security changes require your approval.</p>
+                    <button
+                      onClick={runEngineer}
+                      disabled={engineerRunning || engineerTask.trim().length < 10}
+                      className="px-5 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-sm font-semibold disabled:opacity-40 shrink-0"
+                    >
+                      {engineerRunning ? "Investigating..." : "Start investigation"}
+                    </button>
+                  </div>
+                </div>
+              </div>
+              {engineerLoading && <p className="text-sm text-zinc-400">Loading engineering history…</p>}
+              {!engineerLoading && engineerRuns.length === 0 && (
+                <div className="bg-[#14141d] border border-white/5 rounded-2xl p-7 text-center">
+                  <span className="material-symbols-outlined text-4xl text-zinc-600">engineering</span>
+                  <p className="text-sm text-zinc-400 mt-3">No engineering investigations yet.</p>
+                </div>
+              )}
+              {engineerRuns.map((run: any) => (
+                <article key={run.id} className="bg-[#14141d] border border-white/5 rounded-2xl p-5 sm:p-6 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <h3 className="font-semibold text-white">{run.title}</h3>
+                      <p className="text-xs text-zinc-500 mt-1">{formatDate(run.created_at)} · {run.id}</p>
+                    </div>
+                    <div className="flex gap-2 flex-wrap">
+                      <span className="rounded-full px-3 py-1 text-xs bg-indigo-500/10 text-indigo-300">{String(run.status || "unknown").replaceAll("_", " ")}</span>
+                      <span className="rounded-full px-3 py-1 text-xs bg-amber-500/10 text-amber-300">{String(run.risk_level || "unknown").toUpperCase()} RISK</span>
+                    </div>
+                  </div>
+                  <p className="text-sm text-zinc-300 whitespace-pre-wrap">{run.summary || run.error_message || run.task}</p>
+                  {run.diagnosis && (
+                    <div className="rounded-xl bg-[#09090f] border border-white/5 p-4">
+                      <h4 className="text-xs uppercase tracking-wider text-indigo-300 font-semibold mb-2">Diagnosis</h4>
+                      <p className="text-sm text-zinc-300 whitespace-pre-wrap">{run.diagnosis}</p>
+                    </div>
+                  )}
+                  {Array.isArray(run.actions) && run.actions.length > 0 && (
+                    <div className="space-y-2">
+                      <h4 className="text-sm font-semibold">Proposed actions</h4>
+                      {run.actions.map((action: any) => (
+                        <div key={action.id} className="rounded-xl bg-[#09090f] border border-white/5 p-4">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <p className="text-sm font-medium">{action.title}</p>
+                            <span className="text-[11px] text-amber-300">{action.requires_approval ? "Approval required" : "Diagnostic only"}</span>
+                          </div>
+                          <p className="text-sm text-zinc-400 mt-2">{action.description}</p>
+                          {action.payload?.pullRequestUrl && (
+                            <a href={action.payload.pullRequestUrl} target="_blank" rel="noreferrer" className="inline-flex mt-3 text-sm text-indigo-300 hover:text-indigo-200 underline">
+                              Open repair pull request #{action.payload.pullRequestNumber}
+                            </a>
+                          )}
+                          {action.action_type === "create_pull_request" && action.status === "approval_required" && (
+                            <div className="flex flex-wrap gap-2 mt-3">
+                              <button
+                                onClick={() => decideRepairAction(action.id, "approve-repair")}
+                                disabled={actionLoading === action.id}
+                                className="px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold disabled:opacity-50"
+                              >
+                                {actionLoading === action.id ? "Saving..." : "Approve merge & deploy"}
+                              </button>
+                              <button
+                                onClick={() => decideRepairAction(action.id, "reject-repair")}
+                                disabled={actionLoading === action.id}
+                                className="px-3 py-2 rounded-lg bg-red-500/10 hover:bg-red-500/20 text-red-300 text-xs font-semibold disabled:opacity-50"
+                              >
+                                Reject repair
+                              </button>
+                            </div>
+                          )}
+                          {action.action_type === "create_pull_request" && action.status === "executing" && (
+                            <p className="text-xs text-amber-300 mt-3">Waiting for CI checks and deployment verification.</p>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {run.diagnostics?.github?.recentRuns?.length > 0 && (
+                    <div>
+                      <h4 className="text-xs uppercase tracking-wider text-zinc-500 font-semibold mb-2">Recent GitHub Actions</h4>
+                      <div className="space-y-2">
+                        {run.diagnostics.github.recentRuns.map((item: any, index: number) => (
+                          <div key={item.headSha || index} className="flex flex-wrap items-center justify-between gap-2 text-xs bg-[#09090f] rounded-lg p-3">
+                            <span className="text-zinc-300">{item.name}</span>
+                            <span className={item.conclusion === "success" ? "text-emerald-400" : item.conclusion === "failure" ? "text-red-400" : "text-zinc-400"}>{item.status}{item.conclusion ? " · " + item.conclusion : ""}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                  <p className="text-xs text-zinc-500">Sensitive backend, billing, authentication, database and security changes require administrator approval. Eligible low-risk UI repairs can merge after passing CI and are deployed through the health-checked production workflow.</p>
+                </article>
+              ))}
+            </section>
+          )}
+
           {activeSection === "Billing Diagnostics" && (
             <section className="space-y-5">
               <div className="bg-[#14141d] border border-white/5 rounded-2xl p-5 sm:p-7">
@@ -1365,6 +1584,7 @@ export default function AdminDashboardPage({ onNavigate }: AdminDashboardPagePro
             "Businesses",
             "Verifications",
             "Support Inbox",
+            "Autonomous Engineer",
             "Billing Diagnostics",
           ].includes(activeSection) && (
             <section className="bg-[#14141d] border border-white/5 rounded-2xl p-8 text-center">

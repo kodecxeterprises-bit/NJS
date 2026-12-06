@@ -1,4 +1,3 @@
-
 name: NJS Billing Tests
 
 on:
@@ -6,8 +5,20 @@ on:
   push:
     branches:
       - codex/supabase-auth-migration
+      - codex/njs-autonomous-engineer
+      - codex/njs-auto-repair-*
     paths:
       - "cloudflare/**"
+      - "src/**"
+      - "package.json"
+      - "bun.lock"
+      - ".github/workflows/billing-tests.yml"
+  pull_request:
+    branches:
+      - codex/supabase-auth-migration
+    paths:
+      - "cloudflare/**"
+      - "src/**"
       - "package.json"
       - "bun.lock"
       - ".github/workflows/billing-tests.yml"

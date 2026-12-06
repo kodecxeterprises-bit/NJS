@@ -21,3 +21,24 @@ The support desk uses the same server-side AI provider. While a ticket is in **A
 ## Where users should test
 
 Sign in to NJS and open **NJS AI Assistant** in the sidebar, or visit `/ai-assistant`. Test the five tools from that single page. The profile, onboarding, and sourcing-needs pages no longer run separate inline AI actions; they direct users to the central assistant instead.
+
+
+## NJS Autonomous Engineer
+
+The administrator dashboard includes an **Autonomous Engineer** workspace backed by `/api/admin/autonomous-engineer`. It uses the existing Gemini-first AI provider (with the configured OpenAI fallback) to analyze a manually submitted engineering issue and produce a risk-rated diagnosis and proposed actions.
+
+The first implementation is intentionally read-only:
+- Confirms the Worker is reachable, checks Supabase table health using counts only, and reads recent public GitHub Actions run metadata for the configured repository and branch.
+- Does not send customer records, support conversations, billing payloads, credentials, or secrets to Gemini.
+- Persists each investigation and its proposed actions in `autonomous_engineer_runs` and `autonomous_engineer_actions`. Both tables have RLS enabled and deny direct access to `anon` and `authenticated`; the Worker uses its server-side service role.
+- The model cannot grant itself permissions. Infrastructure-changing recommendations are marked as requiring approval. Billing, Paystack, authentication, authorization, RLS, database changes, secrets, and production deployments remain human-controlled.
+- Cloudflare API log access and GitHub write/PR execution are not enabled in this first slice. They require narrowly scoped credentials and a server-side action allowlist before any code repair or deployment can run.
+
+### Selective rollout stages
+
+1. **Investigation and audit trail** — implemented in this branch.
+2. **GitHub repair proposals** — add a narrowly scoped GitHub credential; create repair branches and pull requests, run the existing CI checks, and never write directly to the default branch.
+3. **Cloudflare observability** — add a scoped Cloudflare API token for read-only Worker diagnostics and logs.
+4. **Selective self-healing** — allow only explicitly listed reversible actions to execute automatically after successful checks. Protected production deployments, database changes, billing changes, and security changes require explicit administrator approval.
+
+Do not put API tokens in source files, frontend configuration, or chat. Configure them as Cloudflare Worker secrets and keep production deployment permissions separate from read-only diagnostic permissions.

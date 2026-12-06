@@ -1,10 +1,10 @@
-
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "njs",
   "main": "./cloudflare/worker.ts",
   "compatibility_date": "2026-10-31",
   "vars": {
+    "NJS_CLOUDFLARE_ACCOUNT_ID": "8c97ddd670a91de29c2a1dbba00c739c",
     "SUPABASE_URL": "https://nmdzcclvjtuwidzbxvua.supabase.co"
   },
   "assets": {
@@ -28,5 +28,10 @@
       "head_sampling_rate": 1,
       "persist": true
     }
+  },
+  "triggers": {
+    "crons": [
+      "*/5 * * * *"
+    ]
   }
 }

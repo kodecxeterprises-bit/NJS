@@ -1,5 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
 import { handleAppApi } from "./app-routes";
+import { handleAutonomousEngineer, runScheduledAutonomousMonitoring } from "./autonomous-engineer";
 
 import {
   handleCreateSupportTicket,
@@ -37,6 +38,11 @@ interface Env {
   GEMINI_API_KEY?: string;
   OPENAI_API_KEY?: string;
   OPENAI_MODEL?: string;
+  NJS_GITHUB_REPOSITORY?: string;
+  NJS_GITHUB_BRANCH?: string;
+  NJS_GITHUB_ACTIONS_TOKEN?: string;
+  NJS_CLOUDFLARE_API_TOKEN?: string;
+  NJS_CLOUDFLARE_ACCOUNT_ID?: string;
   ASSETS: {
     fetch: (request: Request) => Promise<Response>;
   };
@@ -959,6 +965,10 @@ export default {
         return await handleConnectionRespond(request, env);
       }
 
+      if (url.pathname === "/api/admin/autonomous-engineer") {
+        return await handleAutonomousEngineer(request, env);
+      }
+
       // Customer Support Desk: ticket creation, inbox, conversation and replies.
       // Keep the collection route ahead of the parameterized ticket routes.
       if (url.pathname === "/api/support/tickets") {
@@ -1060,5 +1070,11 @@ export default {
         error: "An unexpected server error occurred.",
       }, 500);
     }
+  },
+
+  // Cloudflare invokes this handler every five minutes via the Wrangler Cron Trigger.
+  async scheduled(controller: { cron: string }, env: Env, _ctx: unknown): Promise<void> {
+    console.log("[NJS Autonomous Engineer] Cron triggered:", controller.cron);
+    await runScheduledAutonomousMonitoring(env);
   },
 };

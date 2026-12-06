@@ -2,6 +2,18 @@ name: Deploy NJS to Cloudflare
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - codex/supabase-auth-migration
+    paths:
+      - "cloudflare/**"
+      - "src/**"
+      - "public/**"
+      - "scripts/build_overture_nigeria.py"
+      - "wrangler.jsonc"
+      - "package.json"
+      - "bun.lock"
+      - ".github/workflows/validate-njs.yml"
 
 permissions:
   contents: read
@@ -54,6 +66,8 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
+        with:
+          ref: codex/supabase-auth-migration
 
       - name: Download Overture index artifact
         uses: actions/download-artifact@v4
@@ -131,3 +145,23 @@ jobs:
 
       - name: Deploy Worker and static assets
         run: npx --yes wrangler@4.156.0 deploy --config wrangler.jsonc
+
+      - name: Verify production Worker health
+        id: health
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 12); do
+            if curl --fail --silent --show-error https://njs.chijiokeigbo1w.workers.dev/api/health | grep -q '"service":"NJS Worker"'; then
+              echo "NJS production Worker health check passed."
+              exit 0
+            fi
+            echo "Health check attempt $attempt failed; waiting 10 seconds."
+            sleep 10
+          done
+          echo "::error::NJS production Worker did not pass its post-deployment health check."
+          exit 1
+
+      - name: Roll back failed Worker deployment
+        if: failure() && steps.health.outcome == 'failure'
+        run: |
+          npx --yes wrangler@4.156.0 rollback --name njs --message "Automatic rollback: post-deployment health check failed"
