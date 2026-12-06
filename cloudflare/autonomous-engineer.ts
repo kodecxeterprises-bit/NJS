@@ -566,7 +566,7 @@ export async function investigateSupportTicket(
 ) {
   const supabase = database(env);
   const category = String(input.category ?? "other").slice(0, 80);
-  const supportedCategories = new Set(["bug_report", "messaging", "connections", "business_profile", "ai_assistant", "technical"]);
+  const supportedCategories = new Set(["general", "account", "business_profile", "connections", "messaging", "billing", "bug_report", "other"]);
   if (!supportedCategories.has(category)) return { queued: false, reason: "not_a_technical_support_category" };
 
   const task = [
@@ -704,7 +704,7 @@ export async function processQueuedSupportInvestigations(env: EngineerEnv, batch
           payload: {},
         });
       }
-      const riskLevel = RISK_LEVELS.includes(parsed.riskLevel) ? parsed.riskLevel : "unknown";
+      const riskLevel = ["billing", "account"].includes(category) ? "high" : RISK_LEVELS.includes(parsed.riskLevel) ? parsed.riskLevel : "unknown";
       const status = repairAction?.requiresApproval
         ? "approval_required"
         : repairAction
