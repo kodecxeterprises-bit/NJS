@@ -241,7 +241,7 @@ export async function advanceApprovedRepairActions(
   const repository = env.NJS_GITHUB_REPOSITORY?.trim() || DEFAULT_REPOSITORY;
   const { data: actions, error } = await supabase
     .from("autonomous_engineer_actions")
-    .select("id, run_id, status, requires_approval, payload, title, created_at")
+    .select("id, run_id, status, requires_approval, payload, title, created_at, updated_at")
     .eq("action_type", "create_pull_request")
     .in("status", ["executing", "approved"])
     .order("created_at", { ascending: true })
@@ -250,7 +250,18 @@ export async function advanceApprovedRepairActions(
 
   const results: Array<{ actionId: string; status: string }> = [];
   for (const action of actions ?? []) {
-    const payload = action.payload ?? {};
+    const currentPayload = action.payload ?? {};
+    const leaseUntil = Date.parse(String(currentPayload.lockedUntil ?? ""));
+    if (Number.isFinite(leaseUntil) && leaseUntil > Date.now()) continue;
+    const claimedAt = new Date().toISOString();
+    const payload = { ...currentPayload, lockedUntil: new Date(Date.now() + 4 * 60 * 1000).toISOString() };
+    const { data: claimed, error: claimError } = await supabase.from("autonomous_engineer_actions")
+      .update({ payload, updated_at: claimedAt })
+      .eq("id", action.id)
+      .eq("updated_at", action.updated_at)
+      .select("id")
+      .maybeSingle();
+    if (claimError || !claimed) continue;
     try {
       if (payload.merged && !payload.deploymentRunId) {
         const workflowRuns = await github(env, "/repos/" + repository + "/actions/workflows/validate-njs.yml/runs?branch=codex%2Fsupabase-auth-migration&event=push&per_page=5");
