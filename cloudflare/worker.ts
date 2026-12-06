@@ -1067,6 +1067,7 @@ export default {
     }
   },
 
+  // Cloudflare invokes this handler every five minutes via the Wrangler Cron Trigger.
   async scheduled(controller: { cron: string }, env: Env, _ctx: unknown): Promise<void> {
     console.log("[NJS Autonomous Engineer] Cron triggered:", controller.cron);
     await runScheduledAutonomousMonitoring(env);
