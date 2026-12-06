@@ -9,10 +9,11 @@ interface EngineerEnv {
   OPENAI_MODEL?: string;
   NJS_GITHUB_REPOSITORY?: string;
   NJS_GITHUB_BRANCH?: string;
+  NJS_GITHUB_ACTIONS_TOKEN?: string;
 }
 
 const REPOSITORY_DEFAULT = "kodecxeterprises-bit/NJS";
-const BRANCH_DEFAULT = "codex/supabase-auth-migration";
+const BRANCH_DEFAULT = "codex/njs-autonomous-engineer";
 const RISK_LEVELS = ["low", "medium", "high", "critical"] as const;
 const ACTION_TYPES = [
   "diagnostic",
@@ -90,6 +91,9 @@ async function collectDiagnostics(env: EngineerEnv, supabase: ReturnType<typeof 
           Accept: "application/vnd.github+json",
           "User-Agent": "NJS-Autonomous-Engineer",
           "X-GitHub-Api-Version": "2022-11-28",
+          ...(env.NJS_GITHUB_ACTIONS_TOKEN?.trim()
+            ? { Authorization: `Bearer ${env.NJS_GITHUB_ACTIONS_TOKEN.trim()}` }
+            : {}),
         },
         signal: AbortSignal.timeout(10_000),
       },
